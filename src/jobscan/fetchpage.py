@@ -24,10 +24,10 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
-from datetime import date
+from datetime import datetime, timedelta
 from pathlib import Path
 
-from . import __version__, clip
+from . import __version__, clip, clock
 
 UA = f"career-ai-jobscan/{__version__} (+one page, fetched at the owner's request)"
 MAX_URLS = 5
@@ -121,8 +121,24 @@ def _blocks(out_dir: Path) -> dict:
 
 def _record_block(out_dir: Path, host: str) -> None:
     data = _blocks(out_dir)
-    data[host] = date.today().isoformat()
+    data[host] = clock.utcnow().isoformat(timespec="seconds")  # UTC instant: a block holds 24 h rolling (ADR-085)
     (out_dir / BLOCKS_FILE).write_text(json.dumps(data, indent=2), encoding="utf-8")
+
+
+BLOCK_HOURS = 24
+
+
+def _is_blocked(value, now: datetime) -> bool:
+    """A recorded block still holds: a UTC timestamp for 24 h rolling, so a block at 06:50 cannot expire
+    at 07:00. An old date-only entry ("2026-12-01") blocks until the end of that day in the default zone."""
+    if not isinstance(value, str):
+        return False
+    try:
+        if len(value) == 10:
+            return clock.today(now=now) <= datetime.fromisoformat(value).date()
+        return now < datetime.fromisoformat(value) + timedelta(hours=BLOCK_HOURS)
+    except ValueError:
+        return False
 
 
 def _name(url: str) -> str:
@@ -144,8 +160,8 @@ def fetch_all(urls: list[str], out_dir: Path, *, delay: float = DELAY_SECONDS, t
     saved: list[Path] = []
     for n, url in enumerate(urls):
         host = urllib.parse.urlsplit(url).hostname or ""
-        if _blocks(out_dir).get(host) == date.today().isoformat():
-            return saved, f"{host} blocked an earlier request today; not trying again"
+        if _is_blocked(_blocks(out_dir).get(host), clock.utcnow()):
+            return saved, f"{host} blocked an earlier request in the last 24 hours; not trying again"
         if n:
             time.sleep(delay)
         try:

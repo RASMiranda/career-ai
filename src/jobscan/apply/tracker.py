@@ -12,6 +12,8 @@ the draft that ``jobscan.kit`` wrote, or by hand.
 
 from datetime import date, datetime, timedelta, timezone
 
+from .. import clock
+
 from .queue import APPLIED, TRACKING, Queue
 
 # Stages a follow-up still makes sense for: applied, nobody has answered.
@@ -26,7 +28,7 @@ def _applied_on(item: dict) -> date | None:
         item.get("updated") if item.get("status") == "done" else None)
     if not stamp:
         return None
-    return datetime.fromisoformat(stamp).astimezone(timezone.utc).date()
+    return clock.local_date(stamp)  # the Bangkok date the owner lived, not the UTC date
 
 
 def track(queue: Queue, key: str, status: str, note: str = "", follow_up: str = "") -> dict:
@@ -64,7 +66,7 @@ def mark_followed_up(queue: Queue, key: str) -> dict:
 def follow_ups_due(queue: Queue, today: date | None = None, days: int = DEFAULT_FOLLOW_UP_DAYS,
                    profile: str | None = None) -> list[dict]:
     """Applications with no answer after ``days`` (or after the date the human set), oldest first."""
-    today = today or datetime.now(timezone.utc).date()
+    today = today or clock.today()
     due = []
     for item in queue.by_status(*AWAITING):
         if profile is not None and item.get("profile") != profile:

@@ -36,7 +36,7 @@ import unicodedata
 from datetime import date, datetime, timezone
 from pathlib import Path
 
-from . import cv
+from . import clock, cv
 from .apply.queue import Queue
 from .blacklist import canon
 from .config import ConfigError, data_root, load_config
@@ -166,7 +166,7 @@ def validate(kits, request: dict, cfg: dict, queue: Queue) -> tuple[list[dict], 
 
 # --------------------------------------------------------------------- writing
 def kit_dir(root: Path, item: dict, today: date | None = None) -> Path:
-    stamp = (today or datetime.now(timezone.utc).date()).isoformat()
+    stamp = (today or clock.today()).isoformat()
     name = f"{stamp}-{_slug(item['company'], 24)}-{_slug(item['title'], 32)}-{item['candidate_key'][:8]}"
     return root / "profiles" / str(item.get("profile") or "unknown") / "03-outputs" / name
 
