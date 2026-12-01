@@ -48,3 +48,12 @@ def today(tz: str | None = None, now: datetime | None = None) -> date:
     except (ZoneInfoNotFoundError, ValueError, OSError):
         raise ConfigError(f"unknown timezone {tz!r}: use an IANA name such as {DEFAULT_TIMEZONE}") from None
     return moment.astimezone(zone).date()
+
+
+def local_date(stamp: str | datetime, tz: str | None = None) -> date:
+    """The calendar date in ``tz`` of a stored timestamp (an ISO string or a datetime).
+
+    A naive timestamp is taken as UTC, like :func:`today`.
+    """
+    moment = datetime.fromisoformat(stamp) if isinstance(stamp, str) else stamp
+    return today(tz, now=moment)

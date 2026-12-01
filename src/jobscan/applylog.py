@@ -19,7 +19,7 @@ import sys
 from datetime import date, datetime, timedelta
 from pathlib import Path
 
-from . import layout
+from . import clock, layout
 from .blacklist import canon
 
 FIELDS = ("date", "site", "employer", "role", "job_id", "status")
@@ -61,12 +61,12 @@ def read(path) -> list[dict]:
 
 def append(path, *, site: str, employer: str, role: str, job_id: str, status: str,
            when: str | None = None) -> dict:
-    """Add one row. ``when`` is an ISO date (default today). Writes the header on first use."""
+    """Add one row. ``when`` is an ISO date (default: today in the default timezone, ADR-085). Writes the header on first use."""
     if status not in STATUSES:
         raise ApplyLogError(f"unknown status {status!r}; one of {', '.join(STATUSES)}")
     if not str(site).strip() or not str(job_id).strip():
         raise ApplyLogError("site and job_id are required")
-    stamp = when if when is not None else date.today().isoformat()
+    stamp = when if when is not None else clock.today().isoformat()
     if stamp:
         try:
             date.fromisoformat(stamp)
@@ -100,7 +100,7 @@ def employer_applied_recently(path, employer: str, days: int = 180, today: date 
     name = canon(employer)
     if not name:
         return False
-    cutoff = (today or date.today()) - timedelta(days=days)
+    cutoff = (today or clock.today()) - timedelta(days=days)
     for r in read(path):
         if r["status"] not in APPLIED or canon(r["employer"]) != name:
             continue

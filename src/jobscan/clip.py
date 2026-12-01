@@ -24,14 +24,13 @@ import html
 import json
 import re
 import sys
-from datetime import date
 from pathlib import Path
 
 from .config import ConfigError, data_root, load_config
 from .models import Candidate
 from .normalize import candidate_key, is_http_url, truncate
 from .state import Seen, _read, _write
-from . import triage
+from . import clock, triage
 
 SOURCE = "clip"
 MAX_FILE_BYTES = 5_000_000
@@ -184,7 +183,7 @@ def add(root: Path, seen: Seen, candidates: list[Candidate]) -> tuple[list[Candi
         if cand.candidate_key in have or cand.candidate_key in seen:
             known.append(cand)
             continue
-        clips.append({"profile": cand.profile, "clipped_on": date.today().isoformat(),
+        clips.append({"profile": cand.profile, "clipped_on": clock.today().isoformat(),
                       "candidate": cand.to_dict()})
         have.add(cand.candidate_key)
         added.append(cand)

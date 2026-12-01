@@ -93,7 +93,7 @@ class FailureLog:
             "tool_version": __version__,
             **entry,
         }, self.secrets)
-        path = folder / f"{entry['at'][:10]}.jsonl"
+        path = folder / f"{entry['at'][:10]}.jsonl"  # UTC by design: a file name from the machine timestamp (ADR-085)
         with path.open("a", encoding="utf-8") as fh:
             fh.write(json.dumps(entry, ensure_ascii=False) + "\n")
         return path
