@@ -18,6 +18,7 @@ from .cv import catalog
 from .layout import moved_path
 from .normalize import is_http_url
 from .sources import REGISTRY, blocked_reason
+from .sources._http import SourceError
 from .state import Budget, Seen
 
 SECRET_NAMES = ("ADZUNA_APP_ID", "ADZUNA_APP_KEY", "RAPIDAPI_KEY")
@@ -170,7 +171,7 @@ def main(argv=None) -> int:
             try:
                 results = fetch(query, profile["id"], secrets)
             except Exception as exc:  # a broken source degrades, never aborts
-                errors.append(f"{source}: {type(exc).__name__}")
+                errors.append(str(exc) if isinstance(exc, SourceError) else f"{source}: {type(exc).__name__}")
                 outcomes.setdefault(source, []).append("failed")
                 continue
             budget.spend(source)

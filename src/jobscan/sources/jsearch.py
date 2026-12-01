@@ -2,7 +2,7 @@
 
 from ..models import Candidate
 from ..normalize import candidate_key, truncate
-from ._http import get_json
+from ._http import SourceError, request_json
 
 HOST = "jsearch.p.rapidapi.com"
 # Newest endpoint first; older ones are the fallback if RapidAPI retires or renames a version.
@@ -23,18 +23,26 @@ def jobs_of(payload) -> list | None:
 def fetch(query: dict, profile: str, secrets: dict) -> list[Candidate]:
     key = secrets.get("RAPIDAPI_KEY")
     if not key and "jsearch" not in secrets.get("_proxy", ()):
-        return []
+        raise SourceError("jsearch", None, "missing-key", "RAPIDAPI_KEY not set and no auth: proxy")
     # With `auth: proxy` the environment adds X-RapidAPI-Key itself; never send our own.
     headers = {"X-RapidAPI-Host": HOST, **({"X-RapidAPI-Key": key} if key else {})}
     params = {"query": query["query"], "page": "1",
               "num_pages": "1", "date_posted": query.get("date_posted", "week")}
-    payload = None
+    payload, error = None, None
     for api in ENDPOINTS:
-        payload = get_json(api, params, headers=headers, timeout=TIMEOUT, retries=RETRIES)
-        if payload is not None:
+        try:
+            payload = request_json("jsearch", api, params, headers=headers, timeout=TIMEOUT,
+                                   retries=RETRIES, secrets=[key])
+        except SourceError as exc:
+            error = exc
+            if exc.kind in ("auth", "quota"):   # the older endpoint will say the same
+                raise
+            continue
+        if jobs_of(payload) is not None:
             break
-    if payload is None:   # collect records the error and spends no budget
-        raise ConnectionError("no usable response (key rejected, quota, or host blocked)")
+        error = SourceError("jsearch", 200, "bad-response", "unexpected response shape")
+    else:
+        raise error
     out = []
     for job in jobs_of(payload) or []:
         title, company = job.get("job_title", ""), job.get("employer_name", "")
