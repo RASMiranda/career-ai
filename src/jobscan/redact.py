@@ -213,6 +213,12 @@ def redact(page: str, terms: list[str] | None = None) -> tuple[str, dict[str, in
     return "".join(parser.out), parser.counts
 
 
+def scrub_text(text: str, terms: list[str] | None = None) -> str:
+    """Plain-text variant (no HTML parsing): emails, phone numbers, and every term, case-insensitive.
+    For short strings that may echo a secret, such as a provider's error message."""
+    return Redactor(terms or [])._scrub(text)
+
+
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(prog="jobscan.redact", description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)

@@ -33,11 +33,15 @@ def fetch(query: dict, profile: str, secrets: dict) -> list[Candidate]:
         try:
             payload = fetch_json("jsearch", api, params, headers=headers, timeout=TIMEOUT,
                                  retries=RETRIES, secrets=[key])
-            break
         except SourceError as exc:
             if exc.kind in ("auth", "quota"):   # another endpoint will not change a key or a quota
                 raise
             error = exc
+            continue
+        if jobs_of(payload) is not None:   # a 200 with an empty list is a result, not an error
+            break
+        error = SourceError("jsearch", "bad-response", 200, "unexpected response shape")
+        payload = None
     if payload is None:   # collect records the error and spends no budget
         raise error
     out = []

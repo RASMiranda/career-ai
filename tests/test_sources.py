@@ -176,3 +176,35 @@ def test_jsearch_waits_longer_and_retries(calls, monkeypatch):
     monkeypatch.setattr(jsearch, "fetch_json", fake)
     jsearch.fetch(Q, "p", {"RAPIDAPI_KEY": "k"})
     assert got == {"timeout": jsearch.TIMEOUT, "retries": jsearch.RETRIES} and jsearch.TIMEOUT > 20
+
+
+def test_the_error_text_drops_emails_and_phone_numbers(monkeypatch):
+    from jobscan.sources import _http
+    monkeypatch.setattr(_http, "probe_json", lambda *a, **k: (
+        403, None, 'HTTPError: {"message":"contact ops@example.com or +351 912 345 678"}'))
+    with pytest.raises(SourceError) as err:
+        fetch_json("jsearch", "https://x.test")
+    assert "ops@example.com" not in str(err.value) and "912" not in str(err.value)
+
+
+@pytest.mark.parametrize("payload", [{"message": "oops"}, {"data": "nope"}, [], {"results": []}])
+def test_jsearch_200_with_an_unexpected_shape_is_bad_response(monkeypatch, payload):
+    monkeypatch.setattr(jsearch, "fetch_json", lambda *a, **k: payload)
+    with pytest.raises(SourceError) as err:
+        jsearch.fetch(Q, "p", {"RAPIDAPI_KEY": "k"})
+    assert err.value.kind == "bad-response" and err.value.status == 200
+
+
+@pytest.mark.parametrize("payload", [{"message": "oops"}, {"results": None}, []])
+def test_adzuna_200_with_an_unexpected_shape_is_bad_response(monkeypatch, payload):
+    monkeypatch.setattr(adzuna, "fetch_json", lambda *a, **k: payload)
+    with pytest.raises(SourceError) as err:
+        adzuna.fetch(Q, "p", {"ADZUNA_APP_ID": "i", "ADZUNA_APP_KEY": "k"})
+    assert err.value.kind == "bad-response"
+
+
+def test_a_200_with_an_empty_list_is_not_an_error(monkeypatch):
+    monkeypatch.setattr(jsearch, "fetch_json", lambda *a, **k: {"data": []})
+    monkeypatch.setattr(adzuna, "fetch_json", lambda *a, **k: {"results": []})
+    assert jsearch.fetch(Q, "p", {"RAPIDAPI_KEY": "k"}) == []
+    assert adzuna.fetch(Q, "p", {"ADZUNA_APP_ID": "i", "ADZUNA_APP_KEY": "k"}) == []

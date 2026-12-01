@@ -90,7 +90,8 @@ def _detail(error: str, secrets) -> str:
     for secret in secrets:
         if secret:
             text = text.replace(secret, "***")
-    return " ".join(text.split())[:80]
+    from ..redact import scrub_text   # emails and phone numbers a provider may echo back
+    return scrub_text(" ".join(text.split()))[:80]
 
 
 def fetch_json(source: str, url: str, params: dict | None = None, headers: dict | None = None,

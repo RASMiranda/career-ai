@@ -22,8 +22,11 @@ def fetch(query: dict, profile: str, secrets: dict) -> list[Candidate]:
         },
         secrets=[app_id, app_key],
     )
+    results = payload.get("results") if isinstance(payload, dict) else None
+    if not isinstance(results, list):   # an empty list is a result; a missing one is not
+        raise SourceError("adzuna", "bad-response", 200, "unexpected response shape")
     out = []
-    for job in payload.get("results", []):
+    for job in results:
         company = (job.get("company") or {}).get("display_name", "")
         title = job.get("title", "")
         salary = ""
