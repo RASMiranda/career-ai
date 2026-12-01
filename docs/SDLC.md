@@ -241,6 +241,8 @@ there is exactly one match of 40 hex characters, installs that engine and runs `
 4. The first run after a bump is its canary: the stage workflow's job summary names the engine commit it ran.
 Third-party actions come in the `actions-third-party` group, 7 days after their release (`cooldown`); the engine is not delayed.
 
+When releasing a new engine version, publish a GitHub Release as well as the annotated tag, because the Dependabot job of 27 Nov queried the Releases API of the engine repository (observed in its log; whether a release is required is not verified).
+
 **How to roll back.** Revert the whole pull request that made the change (ADR-083), or repoint the `uses:` SHA (and its
 comment) to the previous release in a new pull request: `tests.yml` follows by itself. The pull request's commits are not
 independently green: the old tests assert the old layout (the in-repository engine and `sdlc-stage.yml`), so reverting
