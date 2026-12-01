@@ -2,15 +2,16 @@
 
 from ..models import Candidate
 from ..normalize import candidate_key, truncate
-from ._http import SourceError, request_json
+from ._http import SourceError, fetch_json
 
 
 def fetch(query: dict, profile: str, secrets: dict) -> list[Candidate]:
     app_id, app_key = secrets.get("ADZUNA_APP_ID"), secrets.get("ADZUNA_APP_KEY")
-    if not (app_id and app_key):
-        raise SourceError("adzuna", None, "missing-key", "ADZUNA_APP_ID / ADZUNA_APP_KEY not set")
+    missing = [n for n, v in (("ADZUNA_APP_ID", app_id), ("ADZUNA_APP_KEY", app_key)) if not v]
+    if missing:
+        raise SourceError("adzuna", "missing-key", detail=f"{' and '.join(missing)} not set")
     country = query.get("country", "gb")
-    payload = request_json(
+    payload = fetch_json(
         "adzuna",
         f"https://api.adzuna.com/v1/api/jobs/{country}/search/1",
         {
@@ -22,8 +23,8 @@ def fetch(query: dict, profile: str, secrets: dict) -> list[Candidate]:
         secrets=[app_id, app_key],
     )
     results = payload.get("results") if isinstance(payload, dict) else None
-    if not isinstance(results, list):
-        raise SourceError("adzuna", 200, "bad-response", "unexpected response shape")
+    if not isinstance(results, list):   # an empty list is a result; a missing one is not
+        raise SourceError("adzuna", "bad-response", 200, "unexpected response shape")
     out = []
     for job in results:
         company = (job.get("company") or {}).get("display_name", "")

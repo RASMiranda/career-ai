@@ -2,7 +2,7 @@
 
 from ..models import Candidate
 from ..normalize import candidate_key, truncate
-from ._http import SourceError, request_json
+from ._http import SourceError, fetch_json
 
 HOST = "jsearch.p.rapidapi.com"
 # Newest endpoint first; older ones are the fallback if RapidAPI retires or renames a version.
@@ -23,7 +23,7 @@ def jobs_of(payload) -> list | None:
 def fetch(query: dict, profile: str, secrets: dict) -> list[Candidate]:
     key = secrets.get("RAPIDAPI_KEY")
     if not key and "jsearch" not in secrets.get("_proxy", ()):
-        raise SourceError("jsearch", None, "missing-key", "RAPIDAPI_KEY not set and no auth: proxy")
+        raise SourceError("jsearch", "missing-key", detail="RAPIDAPI_KEY is not set and config.yaml has no auth: proxy")
     # With `auth: proxy` the environment adds X-RapidAPI-Key itself; never send our own.
     headers = {"X-RapidAPI-Host": HOST, **({"X-RapidAPI-Key": key} if key else {})}
     params = {"query": query["query"], "page": "1",
@@ -31,17 +31,18 @@ def fetch(query: dict, profile: str, secrets: dict) -> list[Candidate]:
     payload, error = None, None
     for api in ENDPOINTS:
         try:
-            payload = request_json("jsearch", api, params, headers=headers, timeout=TIMEOUT,
-                                   retries=RETRIES, secrets=[key])
+            payload = fetch_json("jsearch", api, params, headers=headers, timeout=TIMEOUT,
+                                 retries=RETRIES, secrets=[key])
         except SourceError as exc:
-            error = exc
-            if exc.kind in ("auth", "quota"):   # the older endpoint will say the same
+            if exc.kind in ("auth", "quota"):   # another endpoint will not change a key or a quota
                 raise
+            error = exc
             continue
-        if jobs_of(payload) is not None:
+        if jobs_of(payload) is not None:   # a 200 with an empty list is a result, not an error
             break
-        error = SourceError("jsearch", 200, "bad-response", "unexpected response shape")
-    else:
+        error = SourceError("jsearch", "bad-response", 200, "unexpected response shape")
+        payload = None
+    if payload is None:   # collect records the error and spends no budget
         raise error
     out = []
     for job in jobs_of(payload) or []:
