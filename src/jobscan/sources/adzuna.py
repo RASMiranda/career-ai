@@ -2,15 +2,17 @@
 
 from ..models import Candidate
 from ..normalize import candidate_key, truncate
-from ._http import get_json
+from ._http import SourceError, fetch_json
 
 
 def fetch(query: dict, profile: str, secrets: dict) -> list[Candidate]:
     app_id, app_key = secrets.get("ADZUNA_APP_ID"), secrets.get("ADZUNA_APP_KEY")
-    if not (app_id and app_key):
-        return []
+    missing = [n for n, v in (("ADZUNA_APP_ID", app_id), ("ADZUNA_APP_KEY", app_key)) if not v]
+    if missing:
+        raise SourceError("adzuna", "missing-key", detail=f"{' and '.join(missing)} not set")
     country = query.get("country", "gb")
-    payload = get_json(
+    payload = fetch_json(
+        "adzuna",
         f"https://api.adzuna.com/v1/api/jobs/{country}/search/1",
         {
             "app_id": app_id, "app_key": app_key,
@@ -18,9 +20,8 @@ def fetch(query: dict, profile: str, secrets: dict) -> list[Candidate]:
             "max_days_old": query.get("max_days_old", 7),
             "content-type": "application/json",
         },
+        secrets=[app_id, app_key],
     )
-    if payload is None:   # collect records the error and spends no budget
-        raise ConnectionError("no usable response (key rejected, quota, or host blocked)")
     out = []
     for job in payload.get("results", []):
         company = (job.get("company") or {}).get("display_name", "")

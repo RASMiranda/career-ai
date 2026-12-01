@@ -2,6 +2,7 @@ import pytest
 
 from jobscan import collect
 from jobscan.sources import adzuna, jsearch
+from jobscan.sources._http import SourceError, fetch_json
 from profile_helpers import ensure_profile
 
 Q = {"query": "java"}
@@ -10,16 +11,18 @@ Q = {"query": "java"}
 @pytest.fixture
 def calls(monkeypatch):
     seen = []
-    def fake(url, params=None, headers=None, timeout=20, retries=0):
+    def fake(source, url, params=None, headers=None, timeout=20, retries=0, secrets=()):
         seen.append({"url": url, "headers": headers or {}})
         return {"data": [], "results": []}
-    monkeypatch.setattr(jsearch, "get_json", fake)
-    monkeypatch.setattr(adzuna, "get_json", fake)
+    monkeypatch.setattr(jsearch, "fetch_json", fake)
+    monkeypatch.setattr(adzuna, "fetch_json", fake)
     return seen
 
 
-def test_jsearch_without_a_key_is_skipped(calls):
-    assert jsearch.fetch(Q, "p", {}) == [] and calls == []
+def test_jsearch_without_a_key_says_so(calls):
+    with pytest.raises(SourceError) as err:
+        jsearch.fetch(Q, "p", {})
+    assert err.value.kind == "missing-key" and calls == []
 
 
 def test_jsearch_with_an_env_key_sends_it(calls):
@@ -36,10 +39,12 @@ def test_jsearch_with_proxy_auth_sends_no_key_itself(calls):
 
 def test_jsearch_falls_back_to_the_older_endpoint(monkeypatch):
     tried = []
-    def fake(url, params=None, headers=None, timeout=20, retries=0):
+    def fake(source, url, params=None, headers=None, timeout=20, retries=0, secrets=()):
         tried.append(url)
-        return None if url.endswith("/search-v2") else {"data": []}
-    monkeypatch.setattr(jsearch, "get_json", fake)
+        if url.endswith("/search-v2"):
+            raise SourceError("jsearch", "not-found", 404)
+        return {"data": []}
+    monkeypatch.setattr(jsearch, "fetch_json", fake)
     assert jsearch.fetch(Q, "p", {"RAPIDAPI_KEY": "k"}) == []
     assert [u.rsplit("/", 1)[1] for u in tried] == ["search-v2", "search"]
 
@@ -49,7 +54,7 @@ def test_jsearch_falls_back_to_the_older_endpoint(monkeypatch):
     {"jobs": [{"job_id": "1", "job_title": "Java Dev", "employer_name": "Acme"}], "cursor": "c"},
 ])
 def test_jsearch_reads_both_response_shapes(monkeypatch, data):
-    monkeypatch.setattr(jsearch, "get_json", lambda *a, **k: {"status": "OK", "data": data})
+    monkeypatch.setattr(jsearch, "fetch_json", lambda *a, **k: {"status": "OK", "data": data})
     out = jsearch.fetch(Q, "p", {"RAPIDAPI_KEY": "k"})
     assert [c.title for c in out] == ["Java Dev"]
 
@@ -59,14 +64,75 @@ def test_jsearch_reads_both_response_shapes(monkeypatch, data):
     (adzuna.fetch, {"ADZUNA_APP_ID": "i", "ADZUNA_APP_KEY": "k"}),
 ])
 def test_a_failed_call_is_an_error_not_silence(monkeypatch, fn, secrets):
-    monkeypatch.setattr(jsearch, "get_json", lambda *a, **k: None)
-    monkeypatch.setattr(adzuna, "get_json", lambda *a, **k: None)
-    with pytest.raises(ConnectionError):
+    def boom(*a, **k):
+        raise SourceError("x", "auth", 401, "Invalid API key")
+    monkeypatch.setattr(jsearch, "fetch_json", boom)
+    monkeypatch.setattr(adzuna, "fetch_json", boom)
+    with pytest.raises(ConnectionError) as err:
         fn({"query": "java", "country": "pt"}, "p", secrets)
+    assert err.value.status == 401 and err.value.kind == "auth"
 
 
-def test_adzuna_without_keys_is_skipped(calls):
-    assert adzuna.fetch(Q, "p", {"ADZUNA_APP_ID": "i"}) == [] and calls == []
+def test_adzuna_without_keys_says_which(calls):
+    with pytest.raises(SourceError) as err:
+        adzuna.fetch(Q, "p", {"ADZUNA_APP_ID": "i"})
+    assert err.value.kind == "missing-key" and "ADZUNA_APP_KEY" in str(err.value) and calls == []
+
+
+@pytest.mark.parametrize("status, error, kind", [
+    (401, 'HTTPError: {"message":"Invalid API key. Go to https://x"}', "auth"),
+    (403, "HTTPError", "auth"), (429, "HTTPError", "quota"), (404, "HTTPError", "not-found"),
+    (503, "HTTPError", "server"), (None, "URLError: Tunnel connection failed", "network"),
+    (200, "JSONDecodeError", "bad-response"),
+])
+def test_fetch_json_names_the_error_class(monkeypatch, status, error, kind):
+    from jobscan.sources import _http
+    monkeypatch.setattr(_http, "probe_json", lambda *a, **k: (status, None, error))
+    with pytest.raises(SourceError) as err:
+        fetch_json("jsearch", "https://x.test", secrets=["SECRETKEY"])
+    assert err.value.kind == kind and err.value.status == status
+
+
+def test_the_error_text_never_holds_the_key(monkeypatch):
+    from jobscan.sources import _http
+    monkeypatch.setattr(_http, "probe_json",
+                        lambda *a, **k: (401, None, 'HTTPError: {"message":"bad key SECRETKEY"}'))
+    with pytest.raises(SourceError) as err:
+        fetch_json("jsearch", "https://x.test", secrets=["SECRETKEY"])
+    assert "SECRETKEY" not in str(err.value) and "***" in str(err.value)
+
+
+def test_a_timeout_or_5xx_is_retried_once_but_a_401_is_not(monkeypatch):
+    from jobscan.sources import _http
+    calls = []
+    def probe(*a, **k):
+        calls.append(1)
+        return (503, None, "HTTPError") if len(calls) == 1 else (200, {"ok": 1}, "")
+    monkeypatch.setattr(_http, "probe_json", probe)
+    assert fetch_json("s", "https://x.test", retries=1) == {"ok": 1} and len(calls) == 2
+    calls.clear()
+    monkeypatch.setattr(_http, "probe_json", lambda *a, **k: (calls.append(1), (401, None, "HTTPError"))[1])
+    with pytest.raises(SourceError):
+        fetch_json("s", "https://x.test", retries=1)
+    assert len(calls) == 1
+
+
+def test_collect_reports_the_class_and_spends_no_budget(tmp_path, monkeypatch, capsys):
+    import json, yaml
+    from jobscan.sources import REGISTRY
+    (tmp_path / "config.yaml").write_text("sources: {}\n", encoding="utf-8")
+    folder = ensure_profile(tmp_path)
+    (folder / "profile.yaml").write_text(yaml.safe_dump(
+        {"daily_queries": [{"source": "jsearch", "query": "java"}]}), encoding="utf-8")
+    def boom(q, p, s=None):
+        raise SourceError("jsearch", "auth", 401, "Invalid API key")
+    monkeypatch.setitem(REGISTRY, "jsearch", boom)
+    out = tmp_path / "c.json"
+    assert collect.main(["--data", str(tmp_path), "--out", str(out)]) == 0
+    payload = json.loads(out.read_text(encoding="utf-8"))
+    assert payload["errors"] == ["jsearch: HTTP 401 auth (Invalid API key)"]
+    assert payload["source_health"] == {"jsearch": "failed"}
+    assert "Invalid API key" in capsys.readouterr().out
 
 
 def test_proxied_sources_and_preflight(tmp_path, monkeypatch):
@@ -85,26 +151,28 @@ def test_proxied_sources_and_preflight(tmp_path, monkeypatch):
 
 def test_jsearch_falls_back_to_the_older_endpoint(monkeypatch):
     tried = []
-    def fake(url, params=None, headers=None, timeout=20, retries=0):
+    def fake(source, url, params=None, headers=None, timeout=20, retries=0, secrets=()):
         tried.append(url.rsplit("/", 1)[1])
-        return None if url.endswith("/search-v2") else {"data": []}
-    monkeypatch.setattr(jsearch, "get_json", fake)
+        if url.endswith("/search-v2"):
+            raise SourceError("jsearch", "server", 500)
+        return {"data": []}
+    monkeypatch.setattr(jsearch, "fetch_json", fake)
     jsearch.fetch(Q, "p", {"RAPIDAPI_KEY": "k"})
     assert tried == ["search-v2", "search"]
 
 
 def test_jsearch_v2_nested_jobs_are_parsed(monkeypatch):
     job = {"job_id": "1", "job_title": "Dev", "employer_name": "Acme"}
-    monkeypatch.setattr(jsearch, "get_json", lambda *a, **k: {"data": {"jobs": [job], "cursor": "x"}})
+    monkeypatch.setattr(jsearch, "fetch_json", lambda *a, **k: {"data": {"jobs": [job], "cursor": "x"}})
     out = jsearch.fetch(Q, "p", {"RAPIDAPI_KEY": "k"})
     assert [c.title for c in out] == ["Dev"]
 
 
 def test_jsearch_waits_longer_and_retries(calls, monkeypatch):
     got = {}
-    def fake(url, params=None, headers=None, timeout=20, retries=0):
+    def fake(source, url, params=None, headers=None, timeout=20, retries=0, secrets=()):
         got.update(timeout=timeout, retries=retries)
         return {"data": []}
-    monkeypatch.setattr(jsearch, "get_json", fake)
+    monkeypatch.setattr(jsearch, "fetch_json", fake)
     jsearch.fetch(Q, "p", {"RAPIDAPI_KEY": "k"})
     assert got == {"timeout": jsearch.TIMEOUT, "retries": jsearch.RETRIES} and jsearch.TIMEOUT > 20
