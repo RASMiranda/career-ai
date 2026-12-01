@@ -16,7 +16,7 @@ from .apply.policy import apply_cfg
 from .decide import repo_slug
 from .apply.summary import count_failures, render_failures
 from .apply.summary import render_html as render_applications
-from . import feedback, layout
+from . import clock, feedback, layout
 from .config import ConfigError, data_root, load_authorization, load_config, recipients
 from .layout import moved_path
 from .normalize import is_http_url
@@ -201,7 +201,8 @@ def main(argv=None) -> int:
     if isinstance(decisions, dict):
         decisions = decisions.get("decisions", [])
 
-    day = candidates.get("generated_on") or date.today().isoformat()
+    tz = clock.timezone_for(cfg, args.profile)
+    day = candidates.get("generated_on") or clock.today(tz).isoformat()
     try:
         journal = Journal(root, args.profile)
         report_file = moved_path(root, f"reports/{day}.md", args.profile)
@@ -236,7 +237,7 @@ def main(argv=None) -> int:
         print("dry run — state not written (pass --commit after the email is sent)")
         return 0
 
-    seen = Seen(root, args.profile)
+    seen = Seen(root, args.profile, tz)
     for row in [*matches, *pending]:
         seen.add(row["candidate_key"], row["title"], row["company"])
     for c in candidates["candidates"]:

@@ -111,7 +111,15 @@ Last verified working (2026-10-06, fresh `career-scan` session): `api.adzuna.com
 
 During a scan the same problems show up as `jsearch: ConnectionError` or
 `adzuna: ConnectionError` in the run's errors, and spend no budget. The weekly queries (the
-only ones that use these two sources) run on `weekly_day` (Monday).
+only ones that use these two sources) run on `weekly_day` (Monday) **in the profile's timezone**
+(`timezone` in `profile.yaml`, else `timezone` in `config.yaml`, else `Asia/Bangkok`; ADR-084), not the
+container's UTC. Every collect prints `weekly queries: running N` or `weekly queries: skipped (today is
+Tue, weekly_day=Mon)`, and the RUN SUMMARY lists `sources run`, so a missing Adzuna or JSearch is visible.
+
+**Owner only: `--force-weekly`.** `python -m jobscan.collect --force-weekly` (or
+`python -m jobscan.pipeline prepare --force-weekly`) adds `weekly_queries` whatever the weekday, for
+example after a skipped Monday. Budgets, caps and the blacklist apply as normal. The routine prompt
+never sets it (a test checks that).
 
 ## 4. Rotating a key
 Create the new key at the provider, update the environment (variable, or delete and re-add
