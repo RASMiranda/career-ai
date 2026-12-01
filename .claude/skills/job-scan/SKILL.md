@@ -40,6 +40,14 @@ Candidates over `prefilter.max_to_score` are deferred to the next run, not lost.
 
 ## Common tasks
 
+**Weekly sources (Adzuna, JSearch) did not run.** Dates and the `weekly_day` gate use the profile's
+timezone (`timezone` in `profile.yaml`, else `config.yaml`, else `Asia/Bangkok`), not the container's UTC
+(ADR-084). Collect prints `weekly queries: running N` or `skipped (today is Tue, weekly_day=Mon)`, and the
+RUN SUMMARY lists `sources run`. To catch up by hand, the **owner** may run
+`python -m jobscan.pipeline prepare --force-weekly --data ../career-data` (or
+`python -m jobscan.collect --force-weekly`). It respects budgets, caps and the blacklist. The scan
+routine never passes it.
+
 **Re-score without re-collecting.** Reuse the existing `/tmp/candidates.json`
 and rewrite `/tmp/decisions.json` (one decision per candidate in the brief, with a
 `cv` for every `email`), then run `pipeline finish`. Collection costs API quota; scoring does not.

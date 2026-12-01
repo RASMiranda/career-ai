@@ -7,10 +7,11 @@ import argparse
 import json
 import os
 import sys
+import calendar
 from datetime import date
 from pathlib import Path
 
-from . import clip
+from . import clip, clock
 from .config import ConfigError, data_root, load_config, secret
 from .blacklist import Blacklist
 from .cv import catalog
@@ -63,11 +64,30 @@ def preflight(root: Path, cfg: dict, pid: str | None = None) -> list[str]:
     return report
 
 
-def queries_for(profile: dict, today: date) -> list[dict]:
+def weekly_due(profile: dict, today: date, force_weekly: bool = False) -> bool:
+    return force_weekly or today.weekday() == profile.get("weekly_day", 0)
+
+
+def queries_for(profile: dict, today: date, force_weekly: bool = False) -> list[dict]:
+    """Daily queries, plus the weekly ones on ``weekly_day`` (or always with ``force_weekly``,
+    the owner-only flag: budgets, caps and the blacklist still apply downstream)."""
     qs = list(profile.get("daily_queries") or [])
-    if today.weekday() == profile.get("weekly_day", 0):
+    if weekly_due(profile, today, force_weekly):
         qs += list(profile.get("weekly_queries") or [])
     return qs
+
+
+def weekly_line(profile: dict, today: date, force_weekly: bool = False) -> str:
+    """One line saying whether the weekly set runs, so a skipped set is never silent."""
+    weekly = profile.get("weekly_queries") or []
+    if not weekly:
+        return "weekly queries: none configured"
+    if weekly_due(profile, today, force_weekly):
+        return f"weekly queries: running {len(weekly)}" + ("" if today.weekday() == profile.get("weekly_day", 0)
+                                                           else " (forced)")
+    day = profile.get("weekly_day", 0)
+    name = calendar.day_abbr[day] if isinstance(day, int) and 0 <= day < 7 else str(day)
+    return f"weekly queries: skipped (today is {calendar.day_abbr[today.weekday()]}, weekly_day={name})"
 
 
 def main(argv=None) -> int:
@@ -77,6 +97,9 @@ def main(argv=None) -> int:
                                       "budget (default: the only profile)")
     ap.add_argument("--out", default="candidates.json")
     ap.add_argument("--preflight-only", action="store_true")
+    ap.add_argument("--force-weekly", action="store_true",
+                    help="OWNER ONLY, never in the routine prompt: add weekly_queries whatever the weekday "
+                         "(budgets, caps and the blacklist still apply)")
     args = ap.parse_args(argv)
 
     try:
@@ -94,15 +117,17 @@ def main(argv=None) -> int:
             print(line)
         if args.preflight_only:
             return 0
-        seen = Seen(root, args.profile)
-        budget = Budget(root, cfg.get("budgets", {}), args.profile)
+        tz = clock.timezone_for(cfg, args.profile)
+        seen = Seen(root, args.profile, tz)
+        budget = Budget(root, cfg.get("budgets", {}), args.profile, tz)
     except ConfigError as exc:  # several profiles and no state folder to choose from
         print(f"config error: {exc}", file=sys.stderr)
         return 2
 
     secrets = {name: secret(name) for name in SECRET_NAMES}
     secrets["_proxy"] = proxied_sources(cfg)
-    today = date.today()
+    today = clock.today(tz)  # profile timezone, not the container's UTC (ADR-084)
+    weekly_notes: list[str] = []
 
     collected, skipped_seen, errors = {}, 0, []
     blocked: dict[str, int] = {}
@@ -123,7 +148,11 @@ def main(argv=None) -> int:
         if args.profile and profile["id"] != args.profile:
             continue
         blacklist = Blacklist.from_config(cfg, profile["id"])
-        for query in queries_for(profile, today):
+        ptoday = clock.today(clock.timezone_for(cfg, profile))
+        note = weekly_line(profile, ptoday, args.force_weekly)
+        weekly_notes.append(note)
+        print(note if len(cfg["profiles"]) == 1 else f"[{profile['id']}] {note}")
+        for query in queries_for(profile, ptoday, args.force_weekly):
             source = query["source"]
             fetch = REGISTRY.get(source)
             if not fetch:
@@ -165,6 +194,8 @@ def main(argv=None) -> int:
         "blocked_by": blocked,
         "errors": errors,
         "source_health": {name: source_health(o) for name, o in sorted(outcomes.items())},
+        "sources_run": sorted(n for n, o in outcomes.items() if source_health(o) != HEALTH_NOT_RUN),
+        "weekly": weekly_notes,
         "candidates": [c.to_dict() for c in collected.values()],
         # CV variants per profile: the AI picks one per match from profiles/<id>/cv/<variant>.md
         "cv_variants": {p["id"]: sorted(catalog(root, p)) for p in cfg["profiles"]},

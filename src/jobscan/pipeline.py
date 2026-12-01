@@ -136,7 +136,8 @@ def cmd_prepare(args) -> int:
     for stale in (p["model"], p["all"], p["auto"], p["brief"]):
         stale.unlink(missing_ok=True)
 
-    rc = collect.main(["--data", str(root), "--out", str(p["candidates"]), *_opt(pid)])
+    extra = ["--force-weekly"] if getattr(args, "force_weekly", False) else []
+    rc = collect.main(["--data", str(root), "--out", str(p["candidates"]), *_opt(pid), *extra])
     if rc:
         return rc
     payload = _read(p["candidates"], {})
@@ -204,6 +205,11 @@ def _finish(root: Path, cfg: dict, work: Path, pid: str | None, commit_if_no_ema
     print("\nRUN SUMMARY")
     print(f"  collected new: {counts.get('new', '?')} · already seen: {counts.get('already_seen', '?')}"
           f" · blacklisted: {counts.get('blacklisted', '?')} · source errors: {len(payload.get('errors', []))}")
+    for line in payload.get("weekly", []):
+        print("  " + line)
+    ran = payload.get("sources_run")
+    if ran is not None:
+        print("  sources run: " + (", ".join(ran) or "none"))
     if report.health_text(payload.get("source_health")):
         print("  " + report.health_text(payload.get("source_health")))
     print(f"  auto-discarded: {payload.get('triage', {}).get('auto_discarded', 0)}"
@@ -278,7 +284,10 @@ def main(argv=None) -> int:
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = ap.add_subparsers(dest="cmd", required=True)
     for name in ("prepare", "finish", "commit"):
-        sub.add_parser(name, parents=[common])
+        sp = sub.add_parser(name, parents=[common])
+        if name == "prepare":
+            sp.add_argument("--force-weekly", action="store_true",
+                            help="OWNER ONLY, never in the routine prompt: run weekly_queries whatever the weekday")
     show = sub.add_parser("show", parents=[common])
     show.add_argument("key")
     show.add_argument("--chars", type=int, default=4000)
