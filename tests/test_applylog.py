@@ -644,6 +644,26 @@ def test_unlogged_matches_across_sites(log):
     assert applylog.unlogged(log, [{"employer": "InPost", "role": "Senior Engineer"}]) == []
 
 
+def test_unlogged_matches_a_hidden_employer_entry_on_the_role(log):
+    _row(log, site="arc", employer="arc-hidden-q3glsx4e84", role="Senior AI Engineer (RAG, Backend)")
+    _row(log, site="arc", employer="arc-hidden-pwznkmqr53", role="Senior Data Engineer")
+    entries = [{"employer": "arc-hidden", "role": "Senior AI Engineer (RAG, Backend)"},
+               {"employer": "", "role": "Senior Data Engineer - Fulltime - Worldwide"},
+               {"employer": "hidden", "role": "Full-Stack Voice AI Engineer"}]
+    assert [e["role"] for e in applylog.unlogged(log, entries)] == ["Full-Stack Voice AI Engineer"]
+
+
+def test_a_hidden_employer_entry_is_not_covered_by_a_named_employer_row_or_a_skipped_row(log):
+    _row(log, site="greenhouse", employer="Example", role="Senior Engineer")
+    _row(log, site="arc", employer="arc-hidden-x1", role="Senior Engineer", status="SKIPPED")
+    assert len(applylog.unlogged(log, [{"employer": "", "role": "Senior Engineer"}])) == 1
+
+
+def test_a_hidden_employer_entry_needs_a_whole_word_prefix(log):
+    _row(log, site="arc", employer="arc-hidden-x1", role="Senior Engineer")
+    assert len(applylog.unlogged(log, [{"employer": "", "role": "Senior Engineering Manager"}])) == 1
+
+
 def test_reconcile_cli_prints_gaps_and_exits_1(log, tmp_path, capsys):
     _row(log, employer="Example", role="Senior Engineer")
     f = tmp_path / "applied.csv"

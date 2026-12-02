@@ -151,10 +151,49 @@ def unlogged(path, entries) -> list[dict]:
     """Entries from a site's own Applied list that no APPLIED row in the log covers (ADR-062).
 
     ``entries`` are dicts with ``employer`` and ``role``. Matching is ``seen``: employer and
-    normalised role on any site, so a reworded title or a repost does not show as a gap. The result
-    is what the run has not logged and may not have submitted itself.
+    normalised role on any site, so a reworded title or a repost does not show as a gap. An entry with
+    no employer (blank, "hidden", "arc-hidden") is matched on the role alone against APPLIED
+    ``arc-hidden-<id>`` rows. The result is what the run has not logged and may not have submitted itself.
     """
-    return [e for e in entries if not seen(path, e.get("employer", ""), e.get("role", ""))]
+    rows = None
+    out = []
+    for e in entries:
+        if _hidden_employer(e.get("employer", "")):
+            if rows is None:
+                rows = [r for r in read(path) if r["status"] in APPLIED
+                        and str(r["employer"]).lower().startswith(HIDDEN_PREFIX)]
+            if _covered_by_hidden(rows, e.get("role", "")):
+                continue
+        elif seen(path, e.get("employer", ""), e.get("role", "")):
+            continue
+        out.append(e)
+    return out
+
+
+# Sites that hide the employer (Arc) log rows as ``arc-hidden-<job_id>`` (ADR-062). Their Applied lists
+# show no employer and often a longer title than the log row (extra "- Fulltime - EMEA" tags), so an
+# employer-and-title match can never succeed there. 2 Dec 2026: ``reconcile`` listed all 20 Applied
+# entries as gaps, which told the run nothing.
+HIDDEN_PREFIX = "arc-hidden-"
+_HIDDEN_EMPLOYER = re.compile(r"^(?:|hidden|employer hidden|arc[- ]?hidden)$")
+
+
+def _hidden_employer(employer: str) -> bool:
+    """True for an Applied-list entry with no employer name (blank, "hidden", "arc-hidden")."""
+    return bool(_HIDDEN_EMPLOYER.match(str(employer or "").strip().lower()))
+
+
+def _covered_by_hidden(rows, role: str) -> bool:
+    """A hidden-employer entry is covered when an APPLIED ``arc-hidden-`` row has the same normalised
+    role, or one of the two titles is the other plus trailing words (a longer Applied-list title)."""
+    key = normalise_role(role)
+    if not key:
+        return False
+    for r in rows:
+        k = normalise_role(r["role"])
+        if k and (k == key or k.startswith(key + " ") or key.startswith(k + " ")):
+            return True
+    return False
 
 
 def read_entries(path) -> list[dict]:
