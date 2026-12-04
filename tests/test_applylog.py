@@ -698,3 +698,25 @@ def test_a_failure_line_in_the_outcomes_folder_is_not_an_orphan_outcome(tmp_path
         '{"at": "2026-01-02T00:00:00+00:00", "candidate_key": "k", "error_code": "X", "url": "https://x.test/1"}\n')
     keys, problems = applylog._outcome_keys(tmp_path, "p")
     assert keys == set() and problems == []
+
+
+def test_unlogged_matches_an_employer_name_that_is_a_whole_word_prefix(log):
+    _row(log, employer="OLX Group", role="Software Engineer (SRE focus)")
+    _row(log, employer="Viseven Group", role="Transformation Program Manager")
+    entries = [{"employer": "OLX", "role": "Software Engineer (SRE focus)"},
+               {"employer": "Viseven", "role": "Transformation Program Manager"}]
+    assert applylog.unlogged(log, entries) == []
+
+
+def test_unlogged_prefix_match_needs_the_same_role_a_whole_word_and_an_applied_row(log):
+    _row(log, employer="OLX Group", role="Software Engineer (SRE focus)")
+    _row(log, employer="Apple Bank", role="Teller", status="SKIPPED")
+    entries = [{"employer": "OLX", "role": "Staff Engineer"},
+               {"employer": "OL", "role": "Software Engineer (SRE focus)"},
+               {"employer": "Apple", "role": "Teller"}]
+    assert len(applylog.unlogged(log, entries)) == 3
+
+
+def test_seen_stays_exact_so_the_duplicate_check_is_not_loosened(log):
+    _row(log, employer="OLX Group", role="Software Engineer (SRE focus)")
+    assert applylog.seen(log, "OLX", "Software Engineer (SRE focus)") == []
