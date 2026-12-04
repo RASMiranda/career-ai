@@ -164,10 +164,30 @@ def unlogged(path, entries) -> list[dict]:
                         and str(r["employer"]).lower().startswith(HIDDEN_PREFIX)]
             if _covered_by_hidden(rows, e.get("role", "")):
                 continue
-        elif seen(path, e.get("employer", ""), e.get("role", "")):
+        elif seen(path, e.get("employer", ""), e.get("role", "")) or _covered_by_prefix(
+                path, e.get("employer", ""), e.get("role", "")):
             continue
         out.append(e)
     return out
+
+
+def _covered_by_prefix(path, employer: str, role: str) -> bool:
+    """True when an APPLIED row has the same normalised role and an employer name that is a whole-word
+    prefix of the Applied list's name or the other way round ("OLX" on Indeed, "OLX Group" on Glassdoor).
+
+    Reconcile only (ADR-095): two sites show one employer under different names, and a name-only gap is
+    noise. The duplicate check (``seen``) stays exact, so a looser match never drops a job to apply for.
+    """
+    name, key = canon(employer), normalise_role(role)
+    if not name or not key:
+        return False
+    for r in read(path):
+        other = canon(r["employer"])
+        if (r["status"] in APPLIED and other and normalise_role(r["role"]) == key
+                and (other == name or (other + " ").startswith(name + " ")
+                     or (name + " ").startswith(other + " "))):
+            return True
+    return False
 
 
 # Sites that hide the employer (Arc) log rows as ``arc-hidden-<job_id>`` (ADR-062). Their Applied lists
