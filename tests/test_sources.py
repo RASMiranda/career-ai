@@ -88,6 +88,15 @@ def test_adzuna_404_names_the_country_and_never_the_key(monkeypatch):
     assert err.value.status == 404 and "pl" in str(err.value) and "SECRETKEY" not in str(err.value)
 
 
+def test_adzuna_austria_is_supported_and_reaches_the_request(monkeypatch):
+    urls = []
+    def fake(source, url, params=None, **k):
+        urls.append(url); return {"results": []}
+    monkeypatch.setattr(adzuna, "fetch_json", fake)
+    adzuna.fetch({"query": "java", "country": "AT"}, "p", {"ADZUNA_APP_ID": "i", "ADZUNA_APP_KEY": "k"})
+    assert urls == ["https://api.adzuna.com/v1/api/jobs/at/search/1"]
+
+
 def test_adzuna_budget_is_not_spent_on_an_unsupported_country(tmp_path, monkeypatch):
     import json, yaml
     (tmp_path / "config.yaml").write_text("sources: {}\n", encoding="utf-8")

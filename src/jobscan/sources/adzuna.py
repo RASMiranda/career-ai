@@ -7,7 +7,7 @@ from ._http import SourceError, fetch_json
 
 # Countries Adzuna serves (the {country} segment of its URL). Maintained by hand; no pt.
 SUPPORTED_COUNTRIES = frozenset(
-    "au be br ca ch de es fr gb in it mx nl nz pl sg us za".split())
+    "at au be br ca ch de es fr gb in it mx nl nz pl sg us za".split())
 
 
 def fetch(query: dict, profile: str, secrets: dict) -> list[Candidate]:
