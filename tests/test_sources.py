@@ -69,8 +69,57 @@ def test_a_failed_call_is_an_error_not_silence(monkeypatch, fn, secrets):
     monkeypatch.setattr(jsearch, "fetch_json", boom)
     monkeypatch.setattr(adzuna, "fetch_json", boom)
     with pytest.raises(ConnectionError) as err:
-        fn({"query": "java", "country": "pt"}, "p", secrets)
+        fn({"query": "java", "country": "pl"}, "p", secrets)
     assert err.value.status == 401 and err.value.kind == "auth"
+
+
+def test_adzuna_unsupported_country_fails_before_any_call(calls):
+    with pytest.raises(SourceError) as err:
+        adzuna.fetch({"query": "java", "country": "PT"}, "p", {"ADZUNA_APP_ID": "i", "ADZUNA_APP_KEY": "k"})
+    assert err.value.kind == "unsupported-country" and err.value.detail == "pt" and calls == []
+
+
+def test_adzuna_404_names_the_country_and_never_the_key(monkeypatch):
+    def boom(*a, **k):
+        raise SourceError("adzuna", "not-found", 404, "UNSUPPORTED_COUNTRY")
+    monkeypatch.setattr(adzuna, "fetch_json", boom)
+    with pytest.raises(SourceError) as err:
+        adzuna.fetch({"query": "java", "country": "pl"}, "p", {"ADZUNA_APP_ID": "i", "ADZUNA_APP_KEY": "SECRETKEY"})
+    assert err.value.status == 404 and "pl" in str(err.value) and "SECRETKEY" not in str(err.value)
+
+
+def test_adzuna_austria_is_supported_and_reaches_the_request(monkeypatch):
+    urls = []
+    def fake(source, url, params=None, **k):
+        urls.append(url); return {"results": []}
+    monkeypatch.setattr(adzuna, "fetch_json", fake)
+    adzuna.fetch({"query": "java", "country": "AT"}, "p", {"ADZUNA_APP_ID": "i", "ADZUNA_APP_KEY": "k"})
+    assert urls == ["https://api.adzuna.com/v1/api/jobs/at/search/1"]
+
+
+def test_adzuna_budget_is_not_spent_on_an_unsupported_country(tmp_path, monkeypatch):
+    import json, yaml
+    (tmp_path / "config.yaml").write_text("sources: {}\n", encoding="utf-8")
+    folder = ensure_profile(tmp_path)
+    (folder / "profile.yaml").write_text(yaml.safe_dump(
+        {"daily_queries": [{"source": "adzuna", "query": "java", "country": "pt"}]}), encoding="utf-8")
+    monkeypatch.setenv("ADZUNA_APP_ID", "i"); monkeypatch.setenv("ADZUNA_APP_KEY", "k")
+    monkeypatch.setattr(adzuna, "fetch_json", lambda *a, **k: pytest.fail("no request expected"))
+    out = tmp_path / "c.json"
+    assert collect.main(["--data", str(tmp_path), "--out", str(out)]) == 0
+    payload = json.loads(out.read_text(encoding="utf-8"))
+    assert any("unsupported-country" in e and "pt" in e for e in payload["errors"])
+    assert payload["source_health"] == {"adzuna": "failed"}
+
+
+def test_jsearch_sends_country_only_when_the_query_has_one(monkeypatch):
+    sent = []
+    def fake(source, url, params=None, **k):
+        sent.append(dict(params)); return {"data": []}
+    monkeypatch.setattr(jsearch, "fetch_json", fake)
+    jsearch.fetch({"query": "java", "country": "pt"}, "p", {"RAPIDAPI_KEY": "k"})
+    jsearch.fetch(Q, "p", {"RAPIDAPI_KEY": "k"})
+    assert sent[0]["country"] == "pt" and "country" not in sent[1]
 
 
 def test_adzuna_without_keys_says_which(calls):

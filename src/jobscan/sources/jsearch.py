@@ -28,6 +28,8 @@ def fetch(query: dict, profile: str, secrets: dict) -> list[Candidate]:
     headers = {"X-RapidAPI-Host": HOST, **({"X-RapidAPI-Key": key} if key else {})}
     params = {"query": query["query"], "page": "1",
               "num_pages": "1", "date_posted": query.get("date_posted", "week")}
+    if query.get("country"):   # without it the request is unchanged (provider default)
+        params["country"] = str(query["country"]).strip().lower()
     payload, error = None, None
     for api in ENDPOINTS:
         try:

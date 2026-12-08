@@ -34,6 +34,9 @@ address, contact detail, salary, rate or work-authorisation answer.
    - `daily_queries` / `weekly_queries`: only sources with `status: active` in
      `config.yaml → sources` (remotive, arbeitnow, adzuna, jsearch today). Start
      broad: the policy is broad collection, fine-grained elimination.
+     Adzuna serves only these `country` codes: at au be br ca ch de es fr gb in it mx nl nz pl sg us za
+     (no `pt`); any other code fails with `unsupported-country` and collects nothing. For a country
+     outside the list use `jsearch` with `country: <alpha-2>` (without it JSearch uses its default, `us`).
    - `applicant` and `answers`: leave the values empty unless the person gives
      them, and only needed for `apply run`. Never fill them from a CV.
    - Optional `blacklist:` (same shape as the global one) for this person only.
