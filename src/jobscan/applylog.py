@@ -171,19 +171,28 @@ def unlogged(path, entries) -> list[dict]:
     return out
 
 
+# A requisition number some boards append to a title ("... REMOTE US ONLY - 1129"); the log row may not hold it.
+_REQ_TAIL = re.compile(r"\s*[-–—]\s*\d{3,6}\s*$")
+
+
+def _reconcile_role_key(role: str) -> str:
+    """``normalise_role`` of a title without a trailing "- <requisition number>" (reconcile only, ADR-098)."""
+    return normalise_role(_REQ_TAIL.sub("", str(role or "").strip()))
+
+
 def _covered_by_prefix(path, employer: str, role: str) -> bool:
     """True when an APPLIED row has the same normalised role and an employer name that is a whole-word
     prefix of the Applied list's name or the other way round ("OLX" on Indeed, "OLX Group" on Glassdoor).
 
     Reconcile only (ADR-095): two sites show one employer under different names, and a name-only gap is
-    noise. The duplicate check (``seen``) stays exact, so a looser match never drops a job to apply for.
+    noise. ADR-098: a trailing "- <requisition number>" on either title is ignored here too. The duplicate check (``seen``) stays exact, so a looser match never drops a job to apply for.
     """
-    name, key = canon(employer), normalise_role(role)
+    name, key = canon(employer), _reconcile_role_key(role)
     if not name or not key:
         return False
     for r in read(path):
         other = canon(r["employer"])
-        if (r["status"] in APPLIED and other and normalise_role(r["role"]) == key
+        if (r["status"] in APPLIED and other and _reconcile_role_key(r["role"]) == key
                 and (other == name or (other + " ").startswith(name + " ")
                      or (name + " ").startswith(other + " "))):
             return True
