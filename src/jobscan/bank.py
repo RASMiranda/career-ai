@@ -57,7 +57,8 @@ NEEDS_ANSWER = "NEEDS_ANSWER"
 # Always by hand, whatever the bank or profile says (ADR-044).
 ALWAYS_HUMAN = re.compile(r"""
     sworn | under\s+oath | under\s+penalty | attest\w* | affirm\w*\s+(?:that|under) |
-    \bi[\s-]?9\b | citizen\w* | nationality | clearance
+    \bi[\s-]?9\b | clearance | security\s+clearance |
+    citizenship\s+(?:of|in)\s+(?:the\s+)?(?:us|united\s+states|uk|canada|australia)
 """, re.I | re.X)
 
 # Work-authorisation and sponsorship questions: standing answer only once acknowledged.
