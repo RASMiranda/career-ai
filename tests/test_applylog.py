@@ -720,3 +720,17 @@ def test_unlogged_prefix_match_needs_the_same_role_a_whole_word_and_an_applied_r
 def test_seen_stays_exact_so_the_duplicate_check_is_not_loosened(log):
     _row(log, employer="OLX Group", role="Software Engineer (SRE focus)")
     assert applylog.seen(log, "OLX", "Software Engineer (SRE focus)") == []
+
+
+def test_reconcile_ignores_a_trailing_requisition_number(log):
+    """9 Dec Braintrust: the site lists "... REMOTE US ONLY - 1129", the log row has no number (ADR-098)."""
+    _row(log, site="braintrust", employer="Etsy", role="Software Engineer (Scala + ML Systems) REMOTE US ONLY")
+    entry = {"employer": "Etsy", "role": "Software Engineer (Scala + ML Systems) REMOTE US ONLY - 1129"}
+    assert applylog.unlogged(log, [entry]) == []
+    assert applylog.seen(log, entry["employer"], entry["role"]) == []  # the duplicate check stays exact
+
+
+def test_reconcile_requisition_strip_does_not_merge_different_roles(log):
+    _row(log, site="braintrust", employer="Etsy", role="Software Engineer")
+    assert len(applylog.unlogged(log, [{"employer": "Etsy", "role": "Software Engineering Manager - 1129"}])) == 1
+    assert len(applylog.unlogged(log, [{"employer": "Etsy", "role": "Software Engineer 2"}])) == 1
