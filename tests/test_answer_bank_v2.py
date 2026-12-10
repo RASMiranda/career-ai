@@ -179,8 +179,11 @@ def test_work_auth_in_profile_also_needs_acknowledgement():
 @pytest.mark.parametrize("question", [
     "Do you attest that the information above is true under oath?",
     "Please confirm your I-9 status",
-    "What is your citizenship?",
+    "Do you hold citizenship of the United States?",
     "Do you hold an active security clearance?",
+    "Do you have security clearance?",
+    "Please provide a sworn statement",
+    "I-9",
 ])
 def test_always_human_questions_never_answered(bank_obj, question):
     r = look(bank_obj, question, authorization=ACK,
@@ -191,8 +194,8 @@ def test_always_human_questions_never_answered(bank_obj, question):
 
 def test_always_human_wins_over_an_exact_bank_entry(tmp_path):
     text = HEADER + """\
-  - key: citizen_status
-    match: ["citizenship status"]
+  - key: clearance_level
+    match: ["security clearance level"]
     answer: "Option Z"
     scope: standing
     source: rui_statement
@@ -200,7 +203,30 @@ def test_always_human_wins_over_an_exact_bank_entry(tmp_path):
     quote: ""
 """
     b = bank.load(write(tmp_path, text))
-    r = look(b, "citizenship status", authorization=ACK)
+    r = look(b, "security clearance level", authorization=ACK)
+    assert r.status == bank.NEEDS_ANSWER and r.value is None
+
+
+EU_BANK = HEADER + """\
+  - key: nationality_eu
+    match: ["do you have an eu nationality", "are you an eu citizen"]
+    answer: "Yes"
+    scope: standing
+    source: rui_statement
+    decided_on: 2026-12-09
+    quote: ""
+"""
+
+
+@pytest.mark.parametrize("question", ["Do you have an EU nationality?", "Are you an EU citizen?"])
+def test_eu_nationality_and_citizen_questions_answered_from_bank(tmp_path, question):
+    r = look(bank.load(write(tmp_path, EU_BANK)), question, authorization=ACK)
+    assert r.status == bank.ANSWER and r.value == "Yes"
+
+
+@pytest.mark.parametrize("question", ["US citizen?", "sworn statement", "I-9", "security clearance"])
+def test_narrowed_always_human_still_needs_answer(tmp_path, question):
+    r = look(bank.load(write(tmp_path, EU_BANK)), question, authorization=ACK)
     assert r.status == bank.NEEDS_ANSWER and r.value is None
 
 
