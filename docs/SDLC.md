@@ -43,7 +43,7 @@ issue (form)  →  intent  →  spec  →  plan  →  build  →  review  →  P
   `docs/intents/<n>-<slug>/` holding `intent.md`, `spec.md`, `plan.md`; the code and tests join the same PR at build.
 - **What an agent can do.** Edit files in the checkout for its stage and write a report. It cannot push, merge, label,
   close, call GitHub or reach the web. `python -m sdlc_engine check` rejects anything outside the stage, any protected
-  path (`.github/`, `.claude/`, `CLAUDE.md`, `REVIEW.md`, `routine-prompt.md`, `docs/DECISIONS.md`, dependency files,
+  path (`.github/`, `.claude/`, `CLAUDE.md`, `REVIEW.md`, `routine-prompt.md`, dependency files,
   authorization, config and profiles, scripts), and any credential, email or phone number in an added line. Only then does
   the workflow commit, push to `agent/*`, open the draft PR, start the tests and post the report. **No agent and no step of the
   privileged job runs the repository's tests** (ADR-037): see below.

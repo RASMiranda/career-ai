@@ -30,7 +30,7 @@ STAGES = {
     "support-l2": (["l2-support"], None, [], False, READ, 15),
     "support-l3": (["l3-support", "tech-lead"], None, [f"{N}/intent.md", "docs/incidents/*.md"], True, DOC, 20),
 }
-PROTECTED = [".github/**", ".claude/**", "CLAUDE.md", "REVIEW.md", "routine-prompt.md", "docs/DECISIONS.md",
+PROTECTED = [".github/**", ".claude/**", "CLAUDE.md", "REVIEW.md", "routine-prompt.md",
              "docs/SDLC.md", "docs/managed-settings.example.json", "pyproject.toml", "requirements*.txt",
              "**/profile.yaml", "**/config.yaml", "**/authorization*.yaml", "**/.env*", "scripts/**", ".gitignore"]
 

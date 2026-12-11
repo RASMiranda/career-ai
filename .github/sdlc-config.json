@@ -146,7 +146,6 @@
     "CLAUDE.md",
     "REVIEW.md",
     "routine-prompt.md",
-    "docs/DECISIONS.md",
     "docs/SDLC.md",
     "docs/managed-settings.example.json",
     "pyproject.toml",
