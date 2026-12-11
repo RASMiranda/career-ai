@@ -148,7 +148,8 @@ def cmd_prepare(args) -> int:
         return 2
     held = {c["candidate_key"] for c in deferred}
     payload["candidates"] = [c for c in payload["candidates"] if c["candidate_key"] not in held]
-    payload["triage"] = {"auto_discarded": len(auto), "to_score": len(to_score), "deferred": len(deferred)}
+    payload["triage"] = {"auto_discarded": len(auto), "to_score": len(to_score), "deferred": len(deferred),
+                         **triage.tally(payload,auto, to_score, deferred)}
     _write(p["candidates"], payload)
     _write(p["auto"], auto)
 
@@ -212,6 +213,12 @@ def _finish(root: Path, cfg: dict, work: Path, pid: str | None, commit_if_no_ema
         print("  sources run: " + (", ".join(ran) or "none"))
     if report.health_text(payload.get("source_health")):
         print("  " + report.health_text(payload.get("source_health")))
+    funnel = report.funnel_text(payload, merged)
+    if funnel:
+        print("  " + funnel)
+    reasons = (payload.get("triage") or {}).get("by_reason") or {}
+    if reasons:
+        print("  auto-discarded by reason: " + " · ".join(f"{k} {reasons[k]}" for k in sorted(reasons)))
     print(f"  auto-discarded: {payload.get('triage', {}).get('auto_discarded', 0)}"
           f" · deferred: {payload.get('triage', {}).get('deferred', 0)}"
           f" · scored by the model: {len(model)}")

@@ -139,3 +139,88 @@ def test_workingnomads_is_not_probed_while_its_terms_are_unreviewed(env, monkeyp
     sent = fake(monkeypatch, 200, [])
     ok, msg = doctor.check_workingnomads()
     assert ok and msg.startswith("DISABLED") and sent == []
+
+
+# ---------------------------------------------------------------------------------------------
+# Issue #163, slice B. API these tests expect from the developer (src/jobscan/doctor.py):
+#   python -m jobscan.doctor --data D --funnel [--candidates PATH]      (PATH defaults to /tmp/candidates.json,
+#       where `pipeline prepare` writes it)
+#   Read-only: no network, no quota (probe_json is never called), no key read, exit 0 on success.
+#   Prints, for the last run: report.funnel_text(payload, decisions) where decisions come from
+#       all-decisions.json in the same folder when it exists (else []), then one line per profile:
+#       "<profile id>: not configured: <sources sorted, comma+space separated>"
+#       listing every REGISTRY source that no daily or weekly query of that profile names.
+#   A missing candidates file exits non-zero with a message on stderr, still without any network call.
+#   Without --funnel the live probes behave exactly as before.
+# ---------------------------------------------------------------------------------------------
+
+import json
+
+from profile_helpers import write_profile
+
+
+@pytest.fixture
+def funnel_env(monkeypatch, tmp_path):
+    (tmp_path / "config.yaml").write_text("sources: {}\n")
+    write_profile(tmp_path, "p", {"daily_queries": [{"source": "arbeitnow", "query": "java"}],
+                                  "weekly_queries": [{"source": "remotive", "query": "java"}]})
+    for n in ("ADZUNA_APP_ID", "ADZUNA_APP_KEY", "RAPIDAPI_KEY"):
+        monkeypatch.delenv(n, raising=False)
+
+    def no_network(*a, **k):
+        raise AssertionError("the funnel mode must not touch the network")
+    monkeypatch.setattr(doctor, "probe_json", no_network)
+    work = tmp_path / "work"
+    work.mkdir()
+    (work / "candidates.json").write_text(json.dumps({
+        "generated_on": "2026-12-11", "errors": [],
+        "counts": {"new": 8, "already_seen": 3, "blacklisted": 1, "clipped": 0},
+        "triage": {"auto_discarded": 6, "to_score": 2, "deferred": 0,
+                   "by_source": {"remotive": {"collected": 5, "auto_discarded": 4, "to_score": 1},
+                                 "arbeitnow": {"collected": 3, "auto_discarded": 2, "to_score": 1}},
+                   "by_reason": {"reject_title": 4, "languages": 2}},
+        "candidates": []}))
+    return tmp_path
+
+
+def test_funnel_mode_prints_the_last_runs_counts_and_the_unconfigured_sources_without_network(
+        funnel_env, capsys):
+    cand_file = funnel_env / "work/candidates.json"
+    assert doctor.main(["--data", str(funnel_env), "--funnel", "--candidates", str(cand_file)]) == 0
+    out = capsys.readouterr().out
+    assert "remotive 5 collected / 4 auto-discarded / 1 scored" in out
+    assert "total 8 collected / 6 auto-discarded / 2 scored" in out
+    assert "3 already seen" in out and "1 blacklisted" in out
+    # arbeitnow is a daily query, remotive a weekly one: both are configured; the rest are not
+    assert "p: not configured: adzuna, jsearch, workingnomads" in out
+    assert "OK, HTTP" not in out and "NOT SET" not in out and "DISABLED" not in out   # no live probe ran
+
+
+def test_funnel_mode_reads_the_decisions_next_to_the_candidates(funnel_env, capsys):
+    work = funnel_env / "work"
+    (work / "all-decisions.json").write_text(json.dumps([
+        {"candidate_key": "x", "fit": 10, "tier": "radar", "confidence": "high", "disposition": "discarded",
+         "why": "w", "caution": "", "next_action": ""}]))
+    assert doctor.main(["--data", str(funnel_env), "--funnel", "--candidates", str(work / "candidates.json")]) == 0
+    assert "2 scored but not surfaced" in capsys.readouterr().out
+
+
+def test_funnel_mode_without_a_saved_run_fails_cleanly(funnel_env, capsys):
+    assert doctor.main(["--data", str(funnel_env), "--funnel",
+                        "--candidates", str(funnel_env / "nope.json")]) != 0
+    assert capsys.readouterr().err.strip() != ""
+
+
+def test_funnel_mode_works_on_a_file_from_before_the_change(funnel_env, capsys):
+    old = funnel_env / "work/old.json"
+    old.write_text(json.dumps({"generated_on": "2026-09-18", "errors": [], "candidates": []}))
+    assert doctor.main(["--data", str(funnel_env), "--funnel", "--candidates", str(old)]) == 0
+    assert "p: not configured: adzuna, jsearch, workingnomads" in capsys.readouterr().out
+
+
+def test_funnel_mode_lists_nothing_when_every_source_has_a_query(funnel_env, capsys):
+    write_profile(funnel_env, "p", {"daily_queries": [{"source": s, "query": "java"} for s in
+                                                      ("adzuna", "arbeitnow", "jsearch", "remotive", "workingnomads")]})
+    assert doctor.main(["--data", str(funnel_env), "--funnel",
+                        "--candidates", str(funnel_env / "work/candidates.json")]) == 0
+    assert "not configured: adzuna" not in capsys.readouterr().out
