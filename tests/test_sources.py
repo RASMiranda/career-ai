@@ -109,7 +109,9 @@ def test_adzuna_budget_is_not_spent_on_an_unsupported_country(tmp_path, monkeypa
     assert collect.main(["--data", str(tmp_path), "--out", str(out)]) == 0
     payload = json.loads(out.read_text(encoding="utf-8"))
     assert any("unsupported-country" in e and "pt" in e for e in payload["errors"])
-    assert payload["source_health"] == {"adzuna": "failed"}
+    health = payload["source_health"]
+    assert health["adzuna"] == "failed"
+    assert {s for s, v in health.items() if v != "not-configured"} == {"adzuna"}
 
 
 def test_jsearch_sends_country_only_when_the_query_has_one(monkeypatch):
@@ -180,7 +182,9 @@ def test_collect_reports_the_class_and_spends_no_budget(tmp_path, monkeypatch, c
     assert collect.main(["--data", str(tmp_path), "--out", str(out)]) == 0
     payload = json.loads(out.read_text(encoding="utf-8"))
     assert payload["errors"] == ["jsearch: HTTP 401 auth (Invalid API key)"]
-    assert payload["source_health"] == {"jsearch": "failed"}
+    health = payload["source_health"]
+    assert health["jsearch"] == "failed"
+    assert {s for s, v in health.items() if v != "not-configured"} == {"jsearch"}
     assert "Invalid API key" in capsys.readouterr().out
 
 
