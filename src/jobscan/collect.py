@@ -23,6 +23,8 @@ from .state import Budget, Seen
 
 SECRET_NAMES = ("ADZUNA_APP_ID", "ADZUNA_APP_KEY", "RAPIDAPI_KEY")
 HEALTH_OK, HEALTH_EMPTY, HEALTH_FAILED, HEALTH_NOT_RUN = "ok", "empty-unexpectedly", "failed", "not-run"
+# A registered source the profile has no query for (ADR-104): reported, never omitted, never a failure.
+HEALTH_NOT_CONFIGURED = "not-configured"
 
 
 def source_health(outcomes: list) -> str:
@@ -133,6 +135,8 @@ def main(argv=None) -> int:
     collected, skipped_seen, errors = {}, 0, []
     blocked: dict[str, int] = {}
     outcomes: dict[str, list] = {}  # source -> one entry per query: result count, "failed" or "not-run"
+    reasons: dict[str, str] = {}  # source -> short fixed reason it did not run (never job text)
+    named: set[str] = set()  # sources some daily or weekly query of a profile in scope names
 
     def consider(cand, blacklist) -> None:
         nonlocal skipped_seen
@@ -152,6 +156,8 @@ def main(argv=None) -> int:
         ptoday = clock.today(clock.timezone_for(cfg, profile))
         note = weekly_line(profile, ptoday, args.force_weekly)
         weekly_notes.append(note)
+        for key in ("daily_queries", "weekly_queries"):
+            named.update(q["source"] for q in profile.get(key) or [] if isinstance(q, dict) and "source" in q)
         print(note if len(cfg["profiles"]) == 1 else f"[{profile['id']}] {note}")
         for query in queries_for(profile, ptoday, args.force_weekly):
             source = query["source"]
@@ -162,10 +168,12 @@ def main(argv=None) -> int:
             why = blocked_reason(source)
             if why:
                 errors.append(f"{source}: {why}")
+                reasons.setdefault(source, why)
                 outcomes.setdefault(source, []).append(HEALTH_NOT_RUN)
                 continue
             if budget.remaining(source) <= 0:
                 errors.append(f"{source}: monthly budget exhausted, skipped")
+                reasons.setdefault(source, "monthly budget exhausted")
                 outcomes.setdefault(source, []).append(HEALTH_NOT_RUN)
                 continue
             try:
@@ -188,14 +196,24 @@ def main(argv=None) -> int:
         else:
             errors.append(f"clip: unknown profile {pid!r}")
 
+    # Every registered source is reported: one the profile names but that did not run today (a weekly
+    # set not due) is not-run; one no query names is not-configured.
+    health = {name: source_health(o) for name, o in outcomes.items()}
+    for name in REGISTRY:
+        if name not in health:
+            health[name] = HEALTH_NOT_RUN if name in named else HEALTH_NOT_CONFIGURED
+    health = dict(sorted(health.items()))
+    source_counts = {name: sum(o for o in outs if isinstance(o, int)) for name, outs in sorted(outcomes.items())}
+
     payload = {
         "generated_on": today.isoformat(),
         "counts": {"new": len(collected), "already_seen": skipped_seen,
                    "blacklisted": sum(blocked.values()), "clipped": len(clipped)},
         "blocked_by": blocked,
         "errors": errors,
-        "source_health": {name: source_health(o) for name, o in sorted(outcomes.items())},
-        "sources_run": sorted(n for n, o in outcomes.items() if source_health(o) != HEALTH_NOT_RUN),
+        "source_health": health,
+        "source_counts": source_counts,
+        "sources_run": sorted(n for n, st in health.items() if st not in (HEALTH_NOT_RUN, HEALTH_NOT_CONFIGURED)),
         "weekly": weekly_notes,
         "candidates": [c.to_dict() for c in collected.values()],
         # CV variants per profile: the AI picks one per match from profiles/<id>/cv/<variant>.md
@@ -210,8 +228,10 @@ def main(argv=None) -> int:
         print(f"  - blocked {n} from {name}")
     for err in errors:
         print(f"  ! {err}")
-    if outcomes:
-        print("sources: " + " · ".join(f"{n} {source_health(o)}" for n, o in sorted(outcomes.items())))
+    if health:
+        print("sources: " + " · ".join(
+            f"{n} {st}" + (f" ({reasons[n]})" if st == HEALTH_NOT_RUN and n in reasons else "")
+            for n, st in health.items()))
     print(f"wrote {args.out}")
     return 0
 

@@ -5,15 +5,22 @@
 Run it in a session of the environment the routine uses (a session started AFTER
 the keys were saved). It spends one request of each source's monthly quota,
 prints only statuses, never a key, and exits 1 if any source fails.
+
+    python -m jobscan.doctor --data ../career-data --funnel [--candidates /tmp/candidates.json]
+
+prints the last run's funnel and each profile's sources that no query names. It reads files only.
 See docs/API-KEYS.md for where the keys come from and how they are set.
 """
 
 import argparse
+import json
 import sys
+from pathlib import Path
 
+from . import report
 from .collect import proxied_sources
 from .config import ConfigError, data_root, load_config, secret
-from .sources import blocked_reason, jsearch
+from .sources import REGISTRY, blocked_reason, jsearch
 from .sources._http import probe_json
 from .sources.remotive import API as REMOTIVE_API
 from .sources.workingnomads import API as WORKINGNOMADS_API
@@ -93,15 +100,45 @@ def check_workingnomads() -> tuple[bool, str]:
     return False, _verdict("workingnomads", status, {}, error, "")[1]
 
 
+def funnel_report(cfg: dict, candidates_path: Path) -> int:
+    """Read-only (ADR-104): the last run's funnel from the saved files, then each profile's sources with no
+    query. No network, no quota, no key read."""
+    try:
+        payload = json.loads(candidates_path.read_text(encoding="utf-8"))
+        decided = candidates_path.with_name("all-decisions.json")
+        decisions = json.loads(decided.read_text(encoding="utf-8")) if decided.is_file() else None
+    except (OSError, ValueError) as exc:
+        print(f"no saved run to read ({candidates_path}): {type(exc).__name__}. "
+              "Run `python -m jobscan.pipeline prepare` first.", file=sys.stderr)
+        return 1
+    if isinstance(decisions, dict):
+        decisions = decisions.get("decisions", [])
+    # No decisions file (before `finish`, or /tmp wiped): no "scored but not surfaced" figure, it would be false.
+    print(report.funnel_text(payload, decisions, cfg["profiles"]) or "Funnel: no counts in this file")
+    for profile in cfg["profiles"]:
+        named = {q.get("source") for key in ("daily_queries", "weekly_queries")
+                 for q in profile.get(key) or [] if isinstance(q, dict)}
+        missing = sorted(set(REGISTRY) - named)
+        if missing:
+            print(f"{profile['id']}: not configured: {', '.join(missing)}")
+    return 0
+
+
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--data")
+    ap.add_argument("--funnel", action="store_true",
+                    help="print the last run's funnel and the sources no query names; no network, no quota")
+    ap.add_argument("--candidates", default="/tmp/candidates.json",
+                    help="with --funnel: the candidates.json that `pipeline prepare` wrote")
     args = ap.parse_args(argv)
     try:
         cfg = load_config(data_root(args.data))
     except ConfigError as exc:
         print(f"config error: {exc}", file=sys.stderr)
         return 2
+    if args.funnel:
+        return funnel_report(cfg, Path(args.candidates))
     results = {"adzuna": check_adzuna(), "jsearch": check_jsearch("jsearch" in proxied_sources(cfg)),
                "remotive": check_remotive(), "workingnomads": check_workingnomads()}
     for name, (ok, msg) in results.items():

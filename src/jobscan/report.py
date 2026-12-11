@@ -7,6 +7,7 @@ before it reaches the template: job descriptions are untrusted input.
 import argparse
 import html
 import json
+import re
 import sys
 from datetime import date
 from pathlib import Path
@@ -63,14 +64,55 @@ def health_text(health: dict | None) -> str:
     return "Sources: " + " · ".join(f"{name} {status}" for name, status in sorted(health.items()))
 
 
+_SOURCE_NAME = re.compile(r"^[a-z0-9_-]{1,40}$")
+
+
+def _count(value) -> int:
+    return value if isinstance(value, int) and not isinstance(value, bool) and value >= 0 else 0
+
+
+def funnel_text(candidates: dict, decisions: list | None, profiles: list | None = None) -> str:
+    """One line of counts and fixed labels: what each stage removed (ADR-104). Never job text: a source
+    name is shown only when it looks like an identifier. Missing keys (an older payload) are skipped;
+    "" when nothing is known. ``decisions`` None means they are not known: no "scored but not surfaced".
+    ``profiles`` gives each profile's own pending floor and limit, as the email applies them."""
+    triage_part = candidates.get("triage") or {}
+    by_source = triage_part.get("by_source")
+    counts = candidates.get("counts") or {}
+    parts = []
+    if isinstance(by_source, dict) and by_source:
+        rows = {str(n): r for n, r in by_source.items() if isinstance(r, dict)}
+        for name in sorted(rows):
+            if _SOURCE_NAME.match(name):
+                r = rows[name]
+                parts.append(f"{name} {_count(r.get('collected'))} collected / "
+                             f"{_count(r.get('auto_discarded'))} auto-discarded / {_count(r.get('to_score'))} scored")
+        total = {k: sum(_count(r.get(k)) for r in rows.values()) for k in ("collected", "auto_discarded", "to_score")}
+        parts.append(f"total {total['collected']} collected / {total['auto_discarded']} auto-discarded / "
+                     f"{total['to_score']} scored")
+    dropped = [f"{_count(counts[k])} {label}" for k, label in (("already_seen", "already seen"),
+                                                              ("blacklisted", "blacklisted")) if k in counts]
+    if dropped:
+        parts.append("dropped before scoring: " + ", ".join(dropped))
+    if isinstance(by_source, dict) and by_source and decisions is not None:
+        scored = sum(_count(r.get("to_score")) for r in by_source.values() if isinstance(r, dict))
+        matches, pending = _bucket({"candidates": candidates.get("candidates") or []}, decisions, profiles)
+        parts.append(f"{max(0, scored - len(matches) - len(pending))} scored but not surfaced")
+    return "Funnel: " + " · ".join(parts) if parts else ""
+
+
 def render_markdown(day: str, matches: list, pending: list, errors: list,
-                    health: dict | None = None) -> str:
+                    health: dict | None = None, funnel: str = "") -> str:
     lines = [f"# Job scan — {day}", "",
              f"{len(matches)} match(es), {len(pending)} to verify.", ""]
     if health_text(health):
         lines += [health_text(health), ""]
+    if funnel and matches:
+        lines += [funnel, ""]
     if not matches:
         lines += ["_No confirmed matches today._", ""]
+        if funnel:
+            lines += [funnel, ""]
     for m in matches:
         lines += [
             f"## {m['title']} — {m['company']}",
@@ -115,9 +157,10 @@ def _card(row: dict) -> str:
 
 
 def render_email(day: str, matches: list, pending: list, extra_html: str = "", urgent_html: str = "",
-                 repo: str = feedback.DEFAULT_REPO, health: dict | None = None) -> str:
+                 repo: str = feedback.DEFAULT_REPO, health: dict | None = None, funnel: str = "") -> str:
     """``urgent_html`` (applications to do by hand) goes first: it is the part that needs you today.
-    ``health`` (per-source status) is shown under the counts, so a silent empty source is seen."""
+    ``health`` (per-source status) is shown under the counts, so a silent empty source is seen.
+    ``funnel`` (what each stage removed) is escaped as a whole and sits in the footer, empty scan included."""
     body = [f'<div style="font-family:system-ui,Segoe UI,Arial,sans-serif;max-width:640px">',
             f'<h2 style="margin:0 0 4px">Job scan · {html.escape(day)}</h2>',
             f'<p style="color:#666;margin:0 0 16px">{len(matches)} match(es), '
@@ -133,6 +176,8 @@ def render_email(day: str, matches: list, pending: list, extra_html: str = "", u
         body += [_card(p) for p in pending]
     body.append(extra_html)
     body.append(feedback.links_html(day, repo))
+    if funnel:
+        body.append(f'<p style="color:#666;margin:16px 0 0;font-size:12px">{html.escape(funnel)}</p>')
     body.append('<p style="color:#888;font-size:12px;margin-top:20px">'
                 'Automated scan. Applications are only ever submitted if you enabled it; see the Applications section.</p></div>')
     return "\n".join(body)
@@ -159,7 +204,8 @@ def build_deliveries(day: str, cfg: dict, candidates: dict, decisions: list,
         by_hand = count_failures(queue, pid) if queue else 0
         body = out_dir / f"email-{pid}.html"
         body.write_text(render_email(day, matches, pending, apps, urgent, repo,
-                                     candidates.get("source_health")), encoding="utf-8")
+                                     candidates.get("source_health"), funnel_text(candidates, decisions, [profile])),
+                        encoding="utf-8")
         deliveries.append({
             "profile": pid,
             "to": recipients(profile),
@@ -217,7 +263,7 @@ def main(argv=None) -> int:
     matches, pending = _bucket(candidates, decisions, cfg["profiles"])
 
     md = render_markdown(day, matches, pending, candidates.get("errors", []),
-                         candidates.get("source_health"))
+                         candidates.get("source_health"), funnel_text(candidates, decisions, cfg["profiles"]))
     report_file.parent.mkdir(parents=True, exist_ok=True)
     report_file.write_text(md, encoding="utf-8")
     out_dir = Path(args.out_dir)

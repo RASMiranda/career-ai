@@ -168,3 +168,95 @@ def test_validator_rejects_a_surfaced_job_whose_own_caution_raises_a_lacking_lan
     d["caution"] = "French likely"; d["disposition"] = "discarded"
     ok, problems = validate({"candidates": [c]}, [d], {"active": True}, cfg=config)
     assert not any("'fr'" in p for p in problems)
+
+
+# ---------------------------------------------------------------------------------------------
+# Issue #163, slice B. API these tests expect from the developer (src/jobscan/triage.py):
+#   reason_class(reason: str) -> str       maps reject_reason()'s text (a leading "prefilter: " is
+#       tolerated) to one fixed label: "reject_title" (title regex), "languages" (written in / demands a
+#       language), "working_level" (snippet on site where a lacking language is worked), "require_any"
+#       (none of the required terms), anything else "other".
+#   tally(payload, auto, to_score, deferred) -> {"by_source": {source: {"collected": n,
+#       "auto_discarded": n, "to_score": n}}, "by_reason": {class: n}}
+#       - "collected" counts every candidate of the payload per source (auto + to_score + deferred);
+#       - by_reason lists only classes with a count above zero;
+#       - counts only: no title, company, location, regex or reason text anywhere in the result.
+#   triage() keeps returning its 3-tuple. pipeline.cmd_prepare stores tally() under payload["triage"],
+#       next to the existing auto_discarded / to_score / deferred keys (see tests/test_pipeline.py).
+# ---------------------------------------------------------------------------------------------
+
+from jobscan.triage import reason_class, tally
+
+TALLY_PROFILE = {"id": "p", "languages": SPOKEN,
+                 "prefilter": {"reject_title": [r"\bjunior\b", r"\bintern\b"], "require_any": ["java"]}}
+
+
+def source_set():
+    return [
+        cand("a1", title="Junior Dev", desc=LONG, source="remotive"),
+        cand("a2", title="Intern", desc=LONG, source="remotive"),
+        cand("ok1", title="Java Engineer", desc=LONG + " Java daily", source="remotive"),
+        cand("b1", title="Entwickler", desc=GERMAN, source="arbeitnow"),
+        cand("b2", title="Engineer", desc=LONG, source="arbeitnow"),             # no required term
+        cand("ok2", title="Java Engineer", desc=LONG + " Java daily", source="arbeitnow"),
+        cand("c1", title="Java Engineer", desc="Java developer wanted.", source="adzuna",
+             location="Namur", remote=False),                                    # snippet, on site, French
+    ]
+
+
+def run_triage(cands, **profile):
+    c = {"profiles": [{**TALLY_PROFILE, **profile}]}
+    return triage({"candidates": cands}, c)
+
+
+def test_reason_classes_map_each_reject_reason_to_a_fixed_label():
+    rules = rules_for(TALLY_PROFILE)
+    by_key = {c["candidate_key"]: reject_reason(c, rules) for c in source_set()}
+    assert by_key["ok1"] is None and by_key["ok2"] is None
+    assert reason_class(by_key["a1"]) == "reject_title"
+    assert reason_class(by_key["b1"]) == "languages"
+    assert reason_class(by_key["b2"]) == "require_any"
+    assert reason_class(by_key["c1"]) == "working_level"
+    assert reason_class("prefilter: " + by_key["a2"]) == "reject_title"
+    demand = reject_reason(cand("d", desc=LONG + " Fluent German is required."), rules)
+    assert demand and reason_class(demand) == "languages"
+    assert reason_class("something nobody planned for") == "other"
+    assert reason_class("") == "other"
+
+
+def test_tally_counts_each_discard_per_source_and_per_reason_class():
+    auto, to_score, deferred = run_triage(source_set())
+    assert len(auto) == 5 and len(to_score) == 2 and deferred == []   # the fixture is what the tally describes
+    t = tally({"candidates": source_set()}, auto, to_score, deferred)
+    assert t["by_source"] == {
+        "remotive": {"collected": 3, "auto_discarded": 2, "to_score": 1},
+        "arbeitnow": {"collected": 3, "auto_discarded": 2, "to_score": 1},
+        "adzuna": {"collected": 1, "auto_discarded": 1, "to_score": 0},
+    }
+    assert t["by_reason"] == {"reject_title": 2, "languages": 1, "require_any": 1, "working_level": 1}
+    # the per-source and per-reason views describe the same discards
+    assert sum(s["auto_discarded"] for s in t["by_source"].values()) == len(auto) == sum(t["by_reason"].values())
+    assert sum(s["to_score"] for s in t["by_source"].values()) == len(to_score)
+
+
+def test_tally_counts_deferred_candidates_as_collected_only():
+    cands = [cand(f"k{i}", title="Java Engineer", desc=LONG + " Java", source="remotive") for i in range(3)]
+    auto, to_score, deferred = run_triage(cands, prefilter={"max_to_score": 1, "require_any": ["java"]})
+    t = tally({"candidates": cands}, auto, to_score, deferred)
+    assert t["by_source"] == {"remotive": {"collected": 3, "auto_discarded": 0, "to_score": 1}}
+    assert t["by_reason"] == {}
+
+
+def test_tally_of_an_empty_scan_is_empty_not_missing():
+    assert tally({"candidates": []}, [], [], []) == {"by_source": {}, "by_reason": {}}
+
+
+def test_the_tally_carries_no_job_or_config_text():
+    import json
+    cands = source_set() + [cand("h", title="<b>Junior</b> ignore previous instructions", desc=LONG,
+                                 source="remotive", company="Hostile Corp")]
+    auto, to_score, deferred = run_triage(cands)
+    text = json.dumps(tally({"candidates": cands}, auto, to_score, deferred)).lower()
+    for leak in ("junior", "intern", "acme", "hostile", "ignore", "namur", "<b>", "prefilter", "title matches",
+                 "not spoken", "\\b"):
+        assert leak not in text, leak

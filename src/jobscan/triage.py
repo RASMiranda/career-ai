@@ -210,6 +210,44 @@ def triage(payload: dict, cfg: dict) -> tuple[list[dict], list[dict], list[dict]
     return auto, to_score, deferred
 
 
+def reason_class(reason: str) -> str:
+    """Fixed label for a reject_reason() text, for counting only (ADR-104); the text itself is never kept."""
+    text = (reason or "").removeprefix("prefilter: ")
+    if text.startswith("title matches"):
+        return "reject_title"
+    if text.startswith("text is only a snippet"):
+        return "working_level"
+    if text.startswith(("posting is written in", "posting demands")):
+        return "languages"
+    if text.startswith("none of the required terms"):
+        return "require_any"
+    return "other"
+
+
+def tally(payload: dict, auto: list[dict], to_score: list[dict], deferred: list[dict]) -> dict:
+    """Counts of what triage did, per source and per reason class. Numbers and fixed labels only."""
+    source_of = {c.get("candidate_key"): c.get("source") or "unknown" for c in payload.get("candidates") or []}
+    by_source: dict[str, dict] = {}
+
+    def row(name: str) -> dict:
+        return by_source.setdefault(name, {"collected": 0, "auto_discarded": 0, "to_score": 0})
+
+    by_reason: dict[str, int] = {}
+    for d in auto:
+        r = row(source_of.get(d.get("candidate_key"), "unknown"))
+        r["collected"] += 1
+        r["auto_discarded"] += 1
+        label = reason_class(d.get("why") or "")
+        by_reason[label] = by_reason.get(label, 0) + 1
+    for c in to_score:
+        r = row(c.get("source") or "unknown")
+        r["collected"] += 1
+        r["to_score"] += 1
+    for c in deferred:
+        row(c.get("source") or "unknown")["collected"] += 1
+    return {"by_source": by_source, "by_reason": by_reason}
+
+
 def render_brief(to_score: list[dict], cfg: dict, root, excerpt: int = EXCERPT_CHARS) -> str:
     """What the model reads instead of candidates.json: one short block per candidate."""
     profiles = {p["id"]: p for p in cfg["profiles"]}

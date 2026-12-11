@@ -306,3 +306,69 @@ def test_several_profiles_without_a_choice_or_an_unknown_one_exit_2(tmp_path, mo
     for cmd in ("prepare", "finish", "commit"):
         assert pipeline.main([cmd, "--data", str(data), "--work", str(tmp_path / "w"), *extra]) == 2
         assert "config error" in capsys.readouterr().err
+
+
+# ---------------------------------------------------------------------------------------------
+# Issue #163, slice B. API these tests expect from the developer:
+#   cmd_prepare stores triage.tally(...) in candidates.json as payload["triage"]["by_source"] and
+#     ["by_reason"], next to the existing auto_discarded / to_score / deferred keys.
+#   RUN SUMMARY (finish) gets, after the "Sources:" line:
+#     "  " + report.funnel_text(payload, merged decisions)        (a line starting "Funnel:")
+#     "  auto-discarded by reason: reject_title 1 · ..."          (only classes above zero, sorted, "<class> <n>")
+#   the markdown report (profiles/<id>/reports/<day>.md) and email-<id>.html carry the same funnel line.
+# ---------------------------------------------------------------------------------------------
+
+def funnel_cands(work):
+    """2 new (one Junior is auto-discarded), 3 already seen, 1 blacklisted; an unconfigured source."""
+    work.mkdir(exist_ok=True)
+    cands = [cand("k1", "Senior Java Engineer", source="remotive"), cand("k2", "Junior Developer", source="arbeitnow")]
+    (work / "candidates.json").write_text(json.dumps({
+        "generated_on": "2026-10-05", "errors": [], "weekly": [],
+        "counts": {"new": 2, "already_seen": 3, "blacklisted": 1, "clipped": 0},
+        "source_health": {"remotive": "ok", "arbeitnow": "ok", "adzuna": "not-configured"},
+        "sources_run": ["arbeitnow", "remotive"], "candidates": cands}))
+
+
+def test_prepare_records_the_funnel_and_finish_shows_it_in_summary_report_and_email(tmp_path, monkeypatch, capsys):
+    data, work = make_repo(tmp_path), tmp_path / "work"
+    monkeypatch.setattr(pipeline.collect, "main", lambda argv: funnel_cands(work) or 0)
+    assert pipeline.main(["prepare", "--data", str(data), "--work", str(work)]) == 0
+    capsys.readouterr()
+    triage_part = json.loads((work / "candidates.json").read_text())["triage"]
+    assert triage_part["auto_discarded"] == 1 and triage_part["to_score"] == 1       # existing keys kept
+    assert triage_part["by_source"] == {
+        "remotive": {"collected": 1, "auto_discarded": 0, "to_score": 1},
+        "arbeitnow": {"collected": 1, "auto_discarded": 1, "to_score": 0}}
+    assert triage_part["by_reason"] == {"reject_title": 1}
+
+    (work / "decisions.json").write_text(json.dumps([
+        {"candidate_key": "k1", "fit": 30, "tier": "radar", "confidence": "high",
+         "disposition": "discarded", "why": "wrong stack", "caution": "", "next_action": "None"}]))
+    assert pipeline.main(["finish", "--data", str(data), "--work", str(work)]) == 0
+    out = capsys.readouterr().out
+    summary = out[out.index("RUN SUMMARY"):]
+    funnel = next(l.strip() for l in summary.splitlines() if l.strip().startswith("Funnel:"))
+    assert "remotive 1 collected / 0 auto-discarded / 1 scored" in funnel
+    assert "arbeitnow 1 collected / 1 auto-discarded / 0 scored" in funnel
+    assert "total 2 collected / 1 auto-discarded / 1 scored" in funnel
+    assert "3 already seen" in funnel and "1 blacklisted" in funnel and "1 scored but not surfaced" in funnel
+    reasons = next(l for l in summary.splitlines() if "by reason" in l)
+    assert "reject_title 1" in reasons and "languages" not in reasons
+    assert "adzuna not-configured" in summary                                         # the sources line shows it
+    assert "No email to send" in out                                                  # the funnel sends nothing
+
+    (report_file,) = list(data.glob("profiles/p/reports/2026-10-05.md"))
+    assert funnel in report_file.read_text(encoding="utf-8")
+    assert "No confirmed matches today" in report_file.read_text(encoding="utf-8")
+    assert funnel in (work / "out/email-p.html").read_text(encoding="utf-8")
+
+
+def test_finish_still_runs_for_a_candidates_file_without_the_new_keys(tmp_path, capsys):
+    data, work = make_repo(tmp_path), tmp_path / "work"
+    write_candidates(work, [cand("k1", "Senior Java Engineer")])             # no triage, no source_health
+    (work / "decisions.json").write_text(json.dumps([
+        {"candidate_key": "k1", "fit": 90, "tier": "core", "confidence": "high",
+         "disposition": "email", "why": "match", "cv": ""}]))
+    assert pipeline.main(["finish", "--data", str(data), "--work", str(work)]) == 0
+    out = capsys.readouterr().out
+    assert "SEND these emails" in out and "email: 1" in out
