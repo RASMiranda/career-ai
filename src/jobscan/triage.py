@@ -211,7 +211,7 @@ def triage(payload: dict, cfg: dict) -> tuple[list[dict], list[dict], list[dict]
 
 
 def reason_class(reason: str) -> str:
-    """Fixed label for a reject_reason() text, for counting only (ADR-103); the text itself is never kept."""
+    """Fixed label for a reject_reason() text, for counting only (ADR-104); the text itself is never kept."""
     text = (reason or "").removeprefix("prefilter: ")
     if text.startswith("title matches"):
         return "reject_title"

@@ -101,19 +101,20 @@ def check_workingnomads() -> tuple[bool, str]:
 
 
 def funnel_report(cfg: dict, candidates_path: Path) -> int:
-    """Read-only (ADR-103): the last run's funnel from the saved files, then each profile's sources with no
+    """Read-only (ADR-104): the last run's funnel from the saved files, then each profile's sources with no
     query. No network, no quota, no key read."""
     try:
         payload = json.loads(candidates_path.read_text(encoding="utf-8"))
         decided = candidates_path.with_name("all-decisions.json")
-        decisions = json.loads(decided.read_text(encoding="utf-8")) if decided.is_file() else []
+        decisions = json.loads(decided.read_text(encoding="utf-8")) if decided.is_file() else None
     except (OSError, ValueError) as exc:
         print(f"no saved run to read ({candidates_path}): {type(exc).__name__}. "
               "Run `python -m jobscan.pipeline prepare` first.", file=sys.stderr)
         return 1
     if isinstance(decisions, dict):
         decisions = decisions.get("decisions", [])
-    print(report.funnel_text(payload, decisions) or "Funnel: no counts in this file")
+    # No decisions file (before `finish`, or /tmp wiped): no "scored but not surfaced" figure, it would be false.
+    print(report.funnel_text(payload, decisions, cfg["profiles"]) or "Funnel: no counts in this file")
     for profile in cfg["profiles"]:
         named = {q.get("source") for key in ("daily_queries", "weekly_queries")
                  for q in profile.get(key) or [] if isinstance(q, dict)}

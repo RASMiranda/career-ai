@@ -71,10 +71,11 @@ def _count(value) -> int:
     return value if isinstance(value, int) and not isinstance(value, bool) and value >= 0 else 0
 
 
-def funnel_text(candidates: dict, decisions: list) -> str:
-    """One line of counts and fixed labels: what each stage removed (ADR-103). Never job text: a source
+def funnel_text(candidates: dict, decisions: list | None, profiles: list | None = None) -> str:
+    """One line of counts and fixed labels: what each stage removed (ADR-104). Never job text: a source
     name is shown only when it looks like an identifier. Missing keys (an older payload) are skipped;
-    "" when nothing is known."""
+    "" when nothing is known. ``decisions`` None means they are not known: no "scored but not surfaced".
+    ``profiles`` gives each profile's own pending floor and limit, as the email applies them."""
     triage_part = candidates.get("triage") or {}
     by_source = triage_part.get("by_source")
     counts = candidates.get("counts") or {}
@@ -93,9 +94,9 @@ def funnel_text(candidates: dict, decisions: list) -> str:
                                                               ("blacklisted", "blacklisted")) if k in counts]
     if dropped:
         parts.append("dropped before scoring: " + ", ".join(dropped))
-    if isinstance(by_source, dict) and by_source:
+    if isinstance(by_source, dict) and by_source and decisions is not None:
         scored = sum(_count(r.get("to_score")) for r in by_source.values() if isinstance(r, dict))
-        matches, pending = _bucket({"candidates": candidates.get("candidates") or []}, decisions or [])
+        matches, pending = _bucket({"candidates": candidates.get("candidates") or []}, decisions, profiles)
         parts.append(f"{max(0, scored - len(matches) - len(pending))} scored but not surfaced")
     return "Funnel: " + " · ".join(parts) if parts else ""
 
@@ -203,7 +204,7 @@ def build_deliveries(day: str, cfg: dict, candidates: dict, decisions: list,
         by_hand = count_failures(queue, pid) if queue else 0
         body = out_dir / f"email-{pid}.html"
         body.write_text(render_email(day, matches, pending, apps, urgent, repo,
-                                     candidates.get("source_health"), funnel_text(candidates, decisions)),
+                                     candidates.get("source_health"), funnel_text(candidates, decisions, [profile])),
                         encoding="utf-8")
         deliveries.append({
             "profile": pid,
@@ -262,7 +263,7 @@ def main(argv=None) -> int:
     matches, pending = _bucket(candidates, decisions, cfg["profiles"])
 
     md = render_markdown(day, matches, pending, candidates.get("errors", []),
-                         candidates.get("source_health"), funnel_text(candidates, decisions))
+                         candidates.get("source_health"), funnel_text(candidates, decisions, cfg["profiles"]))
     report_file.parent.mkdir(parents=True, exist_ok=True)
     report_file.write_text(md, encoding="utf-8")
     out_dir = Path(args.out_dir)

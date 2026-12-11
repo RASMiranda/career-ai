@@ -23,7 +23,7 @@ from .state import Budget, Seen
 
 SECRET_NAMES = ("ADZUNA_APP_ID", "ADZUNA_APP_KEY", "RAPIDAPI_KEY")
 HEALTH_OK, HEALTH_EMPTY, HEALTH_FAILED, HEALTH_NOT_RUN = "ok", "empty-unexpectedly", "failed", "not-run"
-# A registered source the profile has no query for (ADR-103): reported, never omitted, never a failure.
+# A registered source the profile has no query for (ADR-104): reported, never omitted, never a failure.
 HEALTH_NOT_CONFIGURED = "not-configured"
 
 

@@ -193,6 +193,7 @@ def test_funnel_mode_prints_the_last_runs_counts_and_the_unconfigured_sources_wi
     assert "3 already seen" in out and "1 blacklisted" in out
     # arbeitnow is a daily query, remotive a weekly one: both are configured; the rest are not
     assert "p: not configured: adzuna, jsearch, workingnomads" in out
+    assert "scored but not surfaced" not in out          # no all-decisions.json: the figure would be false
     assert "OK, HTTP" not in out and "NOT SET" not in out and "DISABLED" not in out   # no live probe ran
 
 
