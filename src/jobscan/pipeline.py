@@ -8,6 +8,10 @@
     python -m jobscan.pipeline commit  --data D   after the emails were sent: persist + push.
     python -m jobscan.pipeline show KEY --data D  full description of one candidate.
 
+``--all`` on prepare, finish and commit runs every active profile in turn, the owner's first and at most
+one scan-only guest (ADR-107), each in ``<work>/<id>``. One profile's failure does not stop the others.
+prepare and finish then commit nothing; ``commit --all`` makes the scan's one commit and push.
+
 Every step is the same code as before (collect, validate, apply enqueue, report);
 this only chains them so the model does not spend a turn on each one.
 """
@@ -20,7 +24,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-from . import collect, layout, queryrecord, report, triage, validate
+from . import collect, guest, layout, queryrecord, report, triage, validate
 from .apply import cli as apply_cli
 from .apply.queue import Queue
 from .apply.summary import count_failures
@@ -53,7 +57,7 @@ def _git(root: Path, *args: str) -> subprocess.CompletedProcess:
     return subprocess.run(["git", "-C", str(root), *args], capture_output=True, text=True)
 
 
-def publish(root: Path, message: str) -> str:
+def publish(root: Path, message: str, failed: tuple = ()) -> str:
     """Commit the allowlisted paths (``publish_paths``) and push to main, else to claude/job-scan.
 
     Refuses, with nothing committed, when the index holds any path outside the allowlist. That check guards
@@ -65,6 +69,9 @@ def publish(root: Path, message: str) -> str:
     would cost the model another turn.
     """
     allowed = publish_paths(root)
+    for pid in failed:  # half a run is not published; what it spent of the shared budget still counts
+        base = f"{layout.PROFILES}/{pid}/"
+        allowed = [p for p in allowed if not p.startswith(base)] + [base + "state/job-scan-budget.json"]
     _git(root, "add", *[p for p in allowed if (root / p).exists()])
     staged = _git(root, "diff", "--cached", "--name-only", "-z").stdout.split("\0")
     stray = [p for p in staged if p and not _allowed(p, allowed)]
@@ -142,7 +149,7 @@ def cmd_prepare(args) -> int:
         return rc
     payload = _read(p["candidates"], {})
     try:
-        auto, to_score, deferred = triage.triage(payload, cfg)
+        auto, to_score, deferred = triage.triage(payload, cfg, guest.guests(root))
     except ConfigError as exc:
         print(f"config error: {exc}", file=sys.stderr)
         return 2
@@ -155,6 +162,9 @@ def cmd_prepare(args) -> int:
 
     print(f"\ntriage: {len(auto)} auto-discarded by prefilter, {len(to_score)} need scoring"
           + (f", {len(deferred)} deferred to the next run (cap)" if deferred else ""))
+    if not to_score and args.all:
+        print(f"NOTHING TO SCORE for {pid}.")
+        return 0
     if not to_score:
         print("NOTHING TO SCORE: finishing the run automatically. If a SEND list follows (e.g. waiting "
               "applications), the email is still due: send it, then run commit.\n")
@@ -162,15 +172,17 @@ def cmd_prepare(args) -> int:
 
     brief = triage.render_brief(to_score, cfg, root)
     p["brief"].write_text(brief, encoding="utf-8")
+    then = "finish --all" if args.all else "finish"
     print("\nBRIEF: score ONLY these candidates. Read each profile's criteria file and CV cards "
           "first. Write a JSON array to " + str(p["model"]) + " with one decision per key below "
-          "(keep why/caution under 25 words), then run: python -m jobscan.pipeline finish --data "
+          f"(keep why/caution under 25 words), then run: python -m jobscan.pipeline {then} --data "
           f"{args.data}\n")
     print(brief)
     return 0
 
 
-def _finish(root: Path, cfg: dict, work: Path, pid: str | None, commit_if_no_email: bool) -> int:
+def _finish(root: Path, cfg: dict, work: Path, pid: str | None, commit_if_no_email: bool,
+            sends: list | None = None) -> int:
     p = _paths(work)
     payload = _read(p["candidates"], None)
     if payload is None:
@@ -189,7 +201,7 @@ def _finish(root: Path, cfg: dict, work: Path, pid: str | None, commit_if_no_ema
         return rc
     for cmd in (["enqueue", "--candidates", str(p["candidates"]), "--decisions", str(p["all"])],
                 ["summary"]):
-        rc = _quiet(apply_cli.main, [*data, *cmd])
+        rc = _quiet(apply_cli.main, [*data, *cmd, *_opt(pid)])
         if rc:
             print(f"STOP: apply {cmd[0]} failed ({rc}).", file=sys.stderr)
             return rc
@@ -230,6 +242,9 @@ def _finish(root: Path, cfg: dict, work: Path, pid: str | None, commit_if_no_ema
           f"{len(queue.by_status('approved'))} · to apply by hand: {count_failures(queue)} "
           f"(failed or approved but never submitted)")
 
+    if sends is not None:  # --all: one list after every profile
+        sends += sendable
+        return 0
     if sendable:
         print("\nSEND these emails with the Gmail connector, to the listed addresses and no others, "
               "then run: python -m jobscan.pipeline commit --data " + str(root))
@@ -242,10 +257,16 @@ def _finish(root: Path, cfg: dict, work: Path, pid: str | None, commit_if_no_ema
     return 0
 
 
+def _persist(root: Path, work: Path, pid: str | None) -> int:
+    """Write one profile's seen-set and journal."""
+    p = _paths(work)
+    return report.main(["--data", str(root), "--candidates", str(p["candidates"]),
+                        "--decisions", str(p["all"]), "--out-dir", str(p["out"]), "--commit", *_opt(pid)])
+
+
 def _commit(root: Path, work: Path, pid: str | None) -> int:
     p = _paths(work)
-    rc = report.main(["--data", str(root), "--candidates", str(p["candidates"]),
-                      "--decisions", str(p["all"]), "--out-dir", str(p["out"]), "--commit", *_opt(pid)])
+    rc = _persist(root, work, pid)
     if rc:
         return rc
     counts = _read(p["candidates"], {}).get("counts", {})
@@ -284,6 +305,106 @@ def cmd_show(args) -> int:
     return 0
 
 
+PREPARED, FINISHED = "prepared.ok", "finished.ok"
+
+
+def _plan(root: Path) -> tuple[list[str], dict[str, str], dict[str, str]]:
+    """(profiles to run, skipped, refused): the owner's first, then at most one guest."""
+    scan_only = guest.guests(root)
+    run, skipped, refused, used = [], {}, {}, 0
+    for pid in sorted(layout.profile_ids(root), key=lambda i: (i in scan_only, i)):
+        try:
+            auth = load_authorization(root, pid)
+        except ConfigError as exc:
+            refused[pid] = str(exc)
+            continue
+        if auth.get("active") is not True:
+            skipped[pid] = "active is not true"
+        elif pid in scan_only and used >= guest.MAX_GUESTS:
+            refused[pid] = ("a second guest needs a new decision (ADR-107); the owner's own profile "
+                            "needs apply_allowed: true")
+        else:
+            used += pid in scan_only
+            run.append(pid)
+    return run, skipped, refused
+
+
+def cmd_all(args) -> int:
+    try:
+        root = data_root(args.data)
+        load_config(root)
+        if not layout.profile_ids(root):
+            raise ConfigError("no profile: expected profiles/<id>/profile.yaml")
+    except ConfigError as exc:
+        print(f"config error: {exc}", file=sys.stderr)
+        return 2
+    run, skipped, failed = _plan(root)
+    base = Path(args.work)
+    if args.cmd == "prepare":  # no marker of an earlier scan survives, whoever runs this time
+        for pid in layout.profile_ids(root):
+            for name in (PREPARED, FINISHED):
+                (base / pid / name).unlink(missing_ok=True)
+
+    sends: dict[str, list] = {}
+    done, days, new = [], [], 0
+    needs = {"finish": PREPARED, "commit": FINISHED}.get(args.cmd)
+    for pid in run:
+        work = base / pid
+        one = argparse.Namespace(**{**vars(args), "profile": pid, "work": str(work)})
+        print(f"\n===== profile {pid} · {args.cmd} · work folder {work} =====")
+        try:
+            if needs and not (work / needs).is_file():
+                failed[pid] = f"no successful {'prepare' if needs == PREPARED else 'finish'} in this run"
+                continue
+            if args.cmd == "prepare":
+                rc = cmd_prepare(one)
+                marker = PREPARED
+            elif args.cmd == "finish":
+                ctx = _setup(one)
+                found: list = []
+                rc = 2 if not ctx else _finish(*ctx, commit_if_no_email=False, sends=found)
+                sends[pid] = found
+                marker = FINISHED
+            else:
+                rc = _persist(root, work, pid)
+                marker = None
+                payload = _read(_paths(work)["candidates"], {})
+                days.append(payload.get("generated_on", ""))
+                new += payload.get("counts", {}).get("new", 0)
+            if rc:
+                failed[pid] = f"{args.cmd} exited {rc}"
+                continue
+            if marker:
+                work.mkdir(parents=True, exist_ok=True)
+                (work / marker).touch()
+            done.append(pid)
+        except Exception as exc:  # isolation: the type only, never text that may quote a posting
+            failed[pid] = f"{args.cmd} raised {type(exc).__name__}"
+
+    print(f"\n===== {args.cmd} --all =====")
+    print("  ok: " + (", ".join(done) or "none"))
+    for pid, why in skipped.items():
+        print(f"  skipped {pid}: {why}")
+    for pid, why in failed.items():
+        print(f"  FAILED {pid}: {why}")
+
+    if args.cmd == "finish":
+        listed = [(pid, d) for pid in done for d in sends.get(pid, [])]
+        print("\nSEND these emails with the Gmail connector, to the listed addresses and no others:"
+              if listed else "\nNo email to send.")
+        for pid, d in listed:
+            print(f"  [{pid}] to {', '.join(d['to'])} | subject: {d['subject']} | body file: {d['body']}")
+        print("Then run once: python -m jobscan.pipeline commit --all --data " + str(root))
+    elif args.cmd == "commit":
+        try:
+            where = publish(root, f"job-scan {max(days, default='')}: {new} new", failed=tuple(failed))
+        except RuntimeError as exc:
+            print(f"STOP: {exc}", file=sys.stderr)
+            return 1
+        print(f"state saved: {where}")
+    return 1 if failed else 0
+
+
 def main(argv=None) -> int:
     common = argparse.ArgumentParser(add_help=False)
     common.add_argument("--data")
@@ -294,6 +415,8 @@ def main(argv=None) -> int:
     sub = ap.add_subparsers(dest="cmd", required=True)
     for name in ("prepare", "finish", "commit"):
         sp = sub.add_parser(name, parents=[common])
+        sp.add_argument("--all", action="store_true",
+                        help="every active profile in turn, each in <work>/<id>; not with --profile")
         if name == "prepare":
             sp.add_argument("--force-weekly", action="store_true",
                             help="OWNER ONLY, never in the routine prompt: run weekly_queries whatever the weekday")
@@ -301,6 +424,11 @@ def main(argv=None) -> int:
     show.add_argument("key")
     show.add_argument("--chars", type=int, default=4000)
     args = ap.parse_args(argv)
+    if getattr(args, "all", False):
+        if args.profile:
+            ap.error("--all and --profile cannot be used together")
+        return cmd_all(args)
+    args.all = False
     return {"prepare": cmd_prepare, "finish": cmd_finish, "commit": cmd_commit,
             "show": cmd_show}[args.cmd](args)
 

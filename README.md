@@ -39,6 +39,36 @@ python -m jobscan.pipeline prepare --data ../career-data   # collect + triage + 
 python -m jobscan.pipeline finish  --data ../career-data   # validate, enqueue, report, push
 ```
 
+## Adding a profile
+
+A profile is a folder `profiles/<id>/` in the private data repo that holds a `profile.yaml`. Templates and
+the guest's files live there, never here.
+
+| File or setting | Meaning |
+|---|---|
+| `authorization.yaml` → `active: true` | The profile is scanned. Anything else: skipped |
+| `authorization.yaml` → `application_submission.apply_allowed: true` | The owner only. Leave it out for a guest |
+| `profile.yaml` → `notify.email` | The only recipient of that profile's email |
+| `profile.yaml` → `budget_share: {jsearch: 10}` | Optional. Requests a month a guest may take from a keyed source (default none) |
+| `01-knowledge/05-job-match.md` | The criteria the model scores against |
+
+With two or more profiles, every one without `apply_allowed` is a **scan-only guest** (ADR-107): one guest
+at most, 20 candidates scored per run, no keyed-source requests unless `budget_share` says so, never queued
+or applied for. The monthly limits in `config.yaml → budgets` cover all profiles together.
+
+The daily scan then uses the `--all` commands, one folder per profile under `/tmp/<id>`:
+
+```bash
+python -m jobscan.pipeline prepare --all --data ../career-data
+# ... one /tmp/<id>/decisions.json per printed brief ...
+python -m jobscan.pipeline finish  --all --data ../career-data   # prints one SEND list
+python -m jobscan.pipeline commit  --all --data ../career-data   # one commit and push
+```
+
+Once there are two profiles: `apply`, `applylog` and `doctor` commands need `--profile <id>`, and the data
+repo's workflow must call `jobscan.decide` with `--find`. A malformed `profile.yaml` in any profile stops
+the whole scan, so try a new one in a dry run first.
+
 ## Quick start
 
 ```bash
