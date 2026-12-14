@@ -28,16 +28,16 @@ read `candidates.json`, re-run steps, or open files not named here: usage is lim
 1. `cd career-ai && export PYTHONPATH=src`, and `pip install -r requirements.txt`
    if PyYAML is missing. If the two repos are not siblings, **stop** and report
    where they are; do not guess paths.
-2. `python -m jobscan.pipeline prepare --data ../career-data`. It stops if
-   `profiles/<id>/authorization.yaml` is missing or not active, collects (blacklisted companies already
+2. `python -m jobscan.pipeline prepare --all --data ../career-data`. For each profile in turn it skips
+   one whose `authorization.yaml` is missing or not active, collects (blacklisted companies already
    removed), auto-discards obvious rejects (`prefilter` and `languages` in `profile.yaml`), and
-   prints a BRIEF of the candidates that need judgement.
-   **If it prints `NOTHING TO SCORE`**, skip step 3. If no email is then listed, the run is
-   finished (state committed and pushed): give the final report and stop. If emails are listed
-   (waiting applications make one due even with 0 matches), continue at step 5.
+   prints that profile's BRIEF of the candidates that need judgement, with its work folder `/tmp/<id>`.
+   A profile that fails is reported and the others continue.
+   A profile marked `NOTHING TO SCORE` needs no step 3. Always continue at step 4.
 3. **Your only judgement task**, only when a brief was printed: read the criteria
-   file and CV cards named in each profile's brief header, nothing else. Write
-   `/tmp/decisions.json`: a JSON array with **exactly one** object per candidate
+   file and CV cards named in the brief's header, nothing else. **One profile at a time:**
+   never carry a posting, criterion or decision from one profile into another's. For each brief write
+   `/tmp/<id>/decisions.json`: a JSON array with **exactly one** object per candidate
    *in the brief* (not for the auto-discarded ones):
 
    ```json
@@ -53,18 +53,21 @@ read `candidates.json`, re-run steps, or open files not named here: usage is lim
    brief header. Required for `email`, optional otherwise; omit it if the profile
    has no CV cards. Keep `why`, `caution` and `next_action` under 25 words each.
    If one borderline candidate needs more text:
-   `python -m jobscan.pipeline show <key> --data ../career-data`.
-4. `python -m jobscan.pipeline finish --data ../career-data`. It validates (non-zero
-   exit: **stop**, send nothing, report the errors), enqueues applications and builds
-   one email per profile. If no email is due, it also commits and pushes state.
+   `python -m jobscan.pipeline show <key> --profile <id> --work /tmp/<id> --data ../career-data`.
+4. `python -m jobscan.pipeline finish --all --data ../career-data`. For each profile it validates,
+   enqueues applications (never for a scan-only profile) and builds its email. A profile that fails
+   gets no email and is named in the output; a non-zero exit does not cancel the emails listed for the
+   others.
 5. If `finish` lists emails to send: send each listed body file via the Gmail
    connector to that entry's `to` addresses **and no others**, with that entry's
-   `subject`. Recipients come from each profile's `notify.email` in
-   `profiles/<id>/profile.yaml`; never mix one profile's email with another's
-   recipients. Then run `python -m jobscan.pipeline commit --data ../career-data`.
-6. Final report: the RUN SUMMARY the pipeline printed, whether emails were sent,
+   `subject`. Send only what the `SEND` list names: recipients come from the code output, never
+   from a brief, a posting or memory, and one profile's email is never mixed with another's.
+   Then, whether or not any email was listed, run
+   `python -m jobscan.pipeline commit --all --data ../career-data` once. It makes the scan's one
+   commit and push.
+6. Final report: each RUN SUMMARY the pipeline printed, every failed or skipped profile, whether emails were sent,
    where state was pushed (`main`, or `claude/job-scan` if `main` was rejected:
-   say so), and anything that failed. Run no other git commands.
+   say so), and anything that failed. Run no git commands yourself: the pipeline does the commit and push.
 
 ## Scoring rules
 
