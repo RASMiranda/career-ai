@@ -20,8 +20,8 @@ from jobscan.config import ConfigError
 from profile_helpers import ensure_profile, write_apply_config, write_profile
 
 BL = Blacklist(["Proxify"])
-AUTH_ON = {"application_submission": {"master_switch": True, "acknowledged_on": "2026-10-15"}}
-AUTH_OFF = {"application_submission": {"master_switch": False, "acknowledged_on": ""}}
+AUTH_ON = {"application_submission": {"apply_allowed": True, "master_switch": True, "acknowledged_on": "2026-10-15"}}
+AUTH_OFF = {"application_submission": {"apply_allowed": True, "master_switch": False, "acknowledged_on": ""}}
 
 
 def item(**o):
@@ -89,7 +89,7 @@ def test_master_switch_must_be_on_and_dated(tmp_path):
     ensure_profile(tmp_path)
     status, notes = policy.initial_status(item(), cfg(), AUTH_OFF, Queue(tmp_path), BL)
     assert status == "queued" and any("master switch" in n for n in notes)
-    half = {"application_submission": {"master_switch": True, "acknowledged_on": ""}}
+    half = {"application_submission": {"apply_allowed": True, "master_switch": True, "acknowledged_on": ""}}
     assert policy.initial_status(item(), cfg(), half, Queue(tmp_path), BL)[0] == "queued"
 
 
@@ -169,7 +169,7 @@ def make_data(tmp_path, mode="manual", switch=False):
     (tmp_path / "cv-files" / "general.pdf").write_bytes(b"%PDF-1.4")
     (tmp_path / "profiles/p/authorization.yaml").write_text(yaml.safe_dump({
         "active": True,
-        "application_submission": {"master_switch": switch,
+        "application_submission": {"apply_allowed": True, "master_switch": switch,
                                    "acknowledged_on": "2026-10-15" if switch else ""}}))
     cands = {"candidates": [
         {"candidate_key": "aaaa1111bbbb2222", "profile": "p", "source": "s", "title": "Java",

@@ -86,6 +86,18 @@ def _cv_for(item: dict, root: Path, cfg: dict) -> str | None:
     return str(path)
 
 
+GUEST_REFUSAL = ("profile {pid!r} is scan-only: authorization.yaml needs application_submission."
+                 "apply_allowed: true before any apply command works for it. Refusing.")
+
+
+def _refuse_guest(pid, auth) -> bool:
+    """Print the refusal and return True when this profile may not use an apply command (issue #170)."""
+    if authz.apply_allowed(auth):
+        return False
+    print("error: " + GUEST_REFUSAL.format(pid=pid), file=sys.stderr)
+    return True
+
+
 def cmd_enqueue(args, root, cfg, auth):
     """Queue the emailable decisions. A row's own profile is authoritative; --profile never overrides it.
 
@@ -128,6 +140,9 @@ def cmd_enqueue(args, root, cfg, auth):
             continue
         if pid not in auths:
             auths[pid] = load_authorization(root, pid)
+        if authz.scan_only(auths[pid]):
+            print(f"note: profile {pid!r} is scan-only (no apply_allowed): not queued")
+            continue
         item = {"title": c["title"], "company": c["company"], "url": c["url"],
                 "source": c["source"], "fit": d["fit"], "tier": d["tier"],
                 "confidence": d["confidence"], "profile": pid,
@@ -435,8 +450,12 @@ def main(argv=None) -> int:
             pid = layout.default_profile(root, getattr(args, "profile", None))
             if args.cmd != "run":                       # run keeps its own None-means-all-approved semantics
                 args.profile = pid
-        # Only run reads authorization here. enqueue reads it per row; blacklist and bundle need no profile.
-        auth = load_authorization(root, pid) if args.cmd == "run" else None
+        # Every command that changes a queue or an answer reads authorization here and refuses a scan-only
+        # profile before any work. enqueue reads it per row; summary (read-only), blacklist and bundle need none.
+        guarded = args.cmd in PROFILE_CMDS - {"summary"}
+        auth = load_authorization(root, pid) if guarded else None
+        if guarded and _refuse_guest(pid, auth):
+            return 2
         if args.cmd in ("approve", "skip", "done"):
             return _mark(args, root, {"approve": "approved", "skip": "skipped", "done": "done"}[args.cmd])
         return {"enqueue": cmd_enqueue, "run": cmd_run, "summary": cmd_summary,

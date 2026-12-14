@@ -4,7 +4,8 @@ Every rule here fails closed: a missing key, a non-date, or a value that is not 
 for means "off". The model never reads this file's decisions; code does.
 
     application_submission:
-      master_switch: false          # must be true, with acknowledged_on, before any auto submit
+      apply_allowed: true           # the owner's own profile only; missing or not exactly true = scan-only guest
+      master_switch: false         # must be true, with acknowledged_on, before any auto submit
       acknowledged_on: "YYYY-MM-DD"
       site_allow_list: [...]        # optional; narrows the adapters the config allows
       adapters:
@@ -37,6 +38,22 @@ def _dated(value) -> bool:
 
 def submission(auth: dict) -> dict:
     return dict(auth.get("application_submission") or {})
+
+
+def apply_allowed(auth: dict | None) -> bool:
+    """True only when ``application_submission.apply_allowed`` is exactly the boolean true.
+
+    Missing, false, the string "true", a malformed section or no auth at all: False. A profile that
+    fails this test is a scan-only guest and every apply path refuses it (issue #170). It is separate
+    from ``master_switch_on``: turning the switch on alone never enables applying for a guest.
+    """
+    if not isinstance(auth, dict) or not isinstance(auth.get("application_submission"), dict):
+        return False
+    return auth["application_submission"].get("apply_allowed") is True
+
+
+def scan_only(auth: dict | None) -> bool:
+    return not apply_allowed(auth)
 
 
 def master_switch_on(auth: dict) -> bool:
