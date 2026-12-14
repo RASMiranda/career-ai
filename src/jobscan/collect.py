@@ -11,12 +11,13 @@ import calendar
 from datetime import date
 from pathlib import Path
 
-from . import clip, clock
+from . import clip, clock, queryrecord
 from .config import ConfigError, data_root, load_config, secret
 from .blacklist import Blacklist
 from .cv import catalog
 from .layout import moved_path
 from .normalize import is_http_url
+from .queryrecord import QueryLog
 from .sources import REGISTRY, blocked_reason
 from .sources._http import SourceError
 from .state import Budget, Seen
@@ -138,16 +139,23 @@ def main(argv=None) -> int:
     reasons: dict[str, str] = {}  # source -> short fixed reason it did not run (never job text)
     named: set[str] = set()  # sources some daily or weekly query of a profile in scope names
 
-    def consider(cand, blacklist) -> None:
+    log = QueryLog()  # one entry per query and one row per returned job (ADR-106)
+
+    def consider(cand, blacklist) -> str:
+        """What became of the job: an entry of queryrecord.COUNTS (checks in this order: seen, url, blacklist, duplicate)."""
         nonlocal skipped_seen
         if cand.candidate_key in seen:
             skipped_seen += 1
-        elif not is_http_url(cand.url):
-            return
-        elif hit := blacklist.match(cand.to_dict()):  # not added to seen: removing the entry later brings the job back
+            return "already_seen"
+        if not is_http_url(cand.url):
+            return "no_url"
+        if hit := blacklist.match(cand.to_dict()):  # not added to seen: removing the entry later brings the job back
             blocked[hit] = blocked.get(hit, 0) + 1
-        else:
-            collected.setdefault(cand.candidate_key, cand)  # cross-source dedupe
+            return "blacklisted"
+        if cand.candidate_key in collected:  # cross-source dedupe
+            return "duplicate"
+        collected[cand.candidate_key] = cand
+        return "new"
 
     for profile in cfg["profiles"]:
         if args.profile and profile["id"] != args.profile:
@@ -161,31 +169,38 @@ def main(argv=None) -> int:
         print(note if len(cfg["profiles"]) == 1 else f"[{profile['id']}] {note}")
         for query in queries_for(profile, ptoday, args.force_weekly):
             source = query["source"]
+            entry = log.begin(profile["id"], query)
             fetch = REGISTRY.get(source)
             if not fetch:
                 errors.append(f"unknown source: {source}")
+                log.finish(entry, HEALTH_NOT_RUN)
                 continue
             why = blocked_reason(source)
             if why:
                 errors.append(f"{source}: {why}")
                 reasons.setdefault(source, why)
                 outcomes.setdefault(source, []).append(HEALTH_NOT_RUN)
+                log.finish(entry, HEALTH_NOT_RUN)
                 continue
             if budget.remaining(source) <= 0:
                 errors.append(f"{source}: monthly budget exhausted, skipped")
                 reasons.setdefault(source, "monthly budget exhausted")
                 outcomes.setdefault(source, []).append(HEALTH_NOT_RUN)
+                log.finish(entry, HEALTH_NOT_RUN)
                 continue
             try:
                 results = fetch(query, profile["id"], secrets)
             except Exception as exc:  # a broken source degrades, never aborts
                 errors.append(str(exc) if isinstance(exc, SourceError) else f"{source}: {type(exc).__name__}")
                 outcomes.setdefault(source, []).append("failed")
+                log.finish(entry, HEALTH_FAILED, exc.kind if isinstance(exc, SourceError) else "error")  # never str(exc)
                 continue
             budget.spend(source)
             outcomes.setdefault(source, []).append(len(results))
+            countries = getattr(results, "countries", {})
             for cand in results:
-                consider(cand, blacklist)
+                log.note(entry, cand, consider(cand, blacklist), countries.get(cand.candidate_key, ""))
+            log.finish(entry, HEALTH_OK, endpoint=getattr(results, "endpoint", ""))
 
     # Jobs the owner clipped from pages they saved (jobscan.clip): same filters as any source.
     profiles = {p["id"] for p in cfg["profiles"] if not args.profile or p["id"] == args.profile}
@@ -215,11 +230,17 @@ def main(argv=None) -> int:
         "source_counts": source_counts,
         "sources_run": sorted(n for n, st in health.items() if st not in (HEALTH_NOT_RUN, HEALTH_NOT_CONFIGURED)),
         "weekly": weekly_notes,
-        "candidates": [c.to_dict() for c in collected.values()],
+        "candidates": [{**c.to_dict(), **({"query_ref": log.refs[k][0], "query_refs": log.refs[k]}
+                                          if k in log.refs else {})} for k, c in collected.items()],
         # CV variants per profile: the AI picks one per match from profiles/<id>/cv/<variant>.md
         "cv_variants": {p["id"]: sorted(catalog(root, p)) for p in cfg["profiles"]},
+        "queries": log.entries,
+        "jobs": log.jobs(),
     }
     Path(args.out).write_text(json.dumps(payload, indent=2, ensure_ascii=False), encoding="utf-8")
+    if log.entries:  # career-data keeps it: counts and locations per job, no title, company, URL or text
+        queryrecord.write(root, args.profile, payload["generated_on"],
+                          {"generated_on": payload["generated_on"], "queries": log.entries, "jobs": log.jobs()})
     budget.save()
 
     print(f"\nnew: {len(collected)}  already seen: {skipped_seen}  "
@@ -232,6 +253,8 @@ def main(argv=None) -> int:
         print("sources: " + " · ".join(
             f"{n} {st}" + (f" ({reasons[n]})" if st == HEALTH_NOT_RUN and n in reasons else "")
             for n, st in health.items()))
+    for entry in log.entries:
+        print("  " + queryrecord.line(entry))
     print(f"wrote {args.out}")
     return 0
 
