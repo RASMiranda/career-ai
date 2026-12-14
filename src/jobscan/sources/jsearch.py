@@ -1,5 +1,7 @@
 """JSearch via RapidAPI: broad aggregation, monthly quota. Budget-tracked."""
 
+from urllib.parse import urlparse
+
 from ..models import Candidate
 from ..normalize import candidate_key, truncate
 from ._http import SourceError, fetch_json
@@ -20,7 +22,17 @@ def jobs_of(payload) -> list | None:
     return data if isinstance(data, list) else None
 
 
-def fetch(query: dict, profile: str, secrets: dict) -> list[Candidate]:
+class Results(list):
+    """The candidates, plus what collect records about the query (#168): the path of the endpoint that
+    answered and each job's raw `job_country` by candidate_key. A plain list for every other caller."""
+
+    def __init__(self, *args, endpoint: str = "", countries: dict | None = None):
+        super().__init__(*args)
+        self.endpoint = endpoint
+        self.countries = countries if countries is not None else {}
+
+
+def fetch(query: dict, profile: str, secrets: dict) -> Results:
     key = secrets.get("RAPIDAPI_KEY")
     if not key and "jsearch" not in secrets.get("_proxy", ()):
         raise SourceError("jsearch", "missing-key", detail="RAPIDAPI_KEY is not set and config.yaml has no auth: proxy")
@@ -30,7 +42,7 @@ def fetch(query: dict, profile: str, secrets: dict) -> list[Candidate]:
               "num_pages": "1", "date_posted": query.get("date_posted", "week")}
     if query.get("country"):   # without it the request is unchanged (provider default)
         params["country"] = str(query["country"]).strip().lower()
-    payload, error = None, None
+    payload, error, answered = None, None, ""
     for api in ENDPOINTS:
         try:
             payload = fetch_json("jsearch", api, params, headers=headers, timeout=TIMEOUT,
@@ -41,17 +53,20 @@ def fetch(query: dict, profile: str, secrets: dict) -> list[Candidate]:
             error = exc
             continue
         if jobs_of(payload) is not None:   # a 200 with an empty list is a result, not an error
+            answered = urlparse(api).path
             break
         error = SourceError("jsearch", "bad-response", 200, "unexpected response shape")
         payload = None
     if payload is None:   # collect records the error and spends no budget
         raise error
-    out = []
+    out = Results(endpoint=answered)
     for job in jobs_of(payload) or []:
         title, company = job.get("job_title", ""), job.get("employer_name", "")
         loc = ", ".join(x for x in (job.get("job_city"), job.get("job_country")) if x)
+        key = candidate_key("jsearch", job.get("job_id", ""), title, company)
+        out.countries[key] = str(job.get("job_country") or "")
         out.append(Candidate(
-            candidate_key=candidate_key("jsearch", job.get("job_id", ""), title, company),
+            candidate_key=key,
             profile=profile, source="jsearch", title=title, company=company,
             location=loc, remote=job.get("job_is_remote"),
             contract_type=job.get("job_employment_type", ""),

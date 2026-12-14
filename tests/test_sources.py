@@ -261,3 +261,22 @@ def test_a_200_with_an_empty_list_is_not_an_error(monkeypatch):
     monkeypatch.setattr(adzuna, "fetch_json", lambda *a, **k: {"results": []})
     assert jsearch.fetch(Q, "p", {"RAPIDAPI_KEY": "k"}) == []
     assert adzuna.fetch(Q, "p", {"ADZUNA_APP_ID": "i", "ADZUNA_APP_KEY": "k"}) == []
+
+
+@pytest.mark.parametrize("v2_fails, endpoint", [(True, "/search"), (False, "/search-v2")])
+def test_jsearch_reports_the_endpoint_that_answered_and_sends_country_to_every_call(monkeypatch, v2_fails, endpoint):  # #168 AC6
+    jobs = [{"job_id": "1", "job_title": "Dev", "employer_name": "Acme", "job_city": "Lisboa", "job_country": "PT"},
+            {"job_id": "2", "job_title": "Dev 2", "employer_name": "Acme", "job_city": "Lisboa"}]
+    sent = []
+    def fake(source, url, params=None, **k):
+        sent.append((url, dict(params)))
+        if v2_fails and url.endswith("/search-v2"):
+            raise SourceError("jsearch", "server", 500)   # a non-auth failure: the adapter tries the next endpoint
+        return {"data": jobs}
+    monkeypatch.setattr(jsearch, "fetch_json", fake)
+    out = jsearch.fetch({"query": "java", "country": "PT"}, "p", {"RAPIDAPI_KEY": "k"})
+    assert isinstance(out, list) and len(out) == 2           # still a list for every other caller
+    assert out.endpoint == endpoint
+    assert len(sent) == (2 if v2_fails else 1)
+    assert all(params["country"] == "pt" for _, params in sent)
+    assert out.countries == {out[0].candidate_key: "PT", out[1].candidate_key: ""}

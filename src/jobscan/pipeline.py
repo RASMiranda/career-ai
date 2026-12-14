@@ -20,7 +20,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-from . import collect, layout, report, triage, validate
+from . import collect, layout, queryrecord, report, triage, validate
 from .apply import cli as apply_cli
 from .apply.queue import Queue
 from .apply.summary import count_failures
@@ -213,6 +213,8 @@ def _finish(root: Path, cfg: dict, work: Path, pid: str | None, commit_if_no_ema
         print("  sources run: " + (", ".join(ran) or "none"))
     if report.health_text(payload.get("source_health")):
         print("  " + report.health_text(payload.get("source_health")))
+    for entry in payload.get("queries", []):  # one line per query: counts, verdict, endpoint (no job text)
+        print("  " + queryrecord.line(entry))
     funnel = report.funnel_text(payload, merged)
     if funnel:
         print("  " + funnel)
