@@ -1,0 +1,80 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Set up your job-scan profile</title>
+<meta name="robots" content="noindex">
+<style>
+:root{--bg:#f7f7f5;--card:#fff;--ink:#1c1d1f;--mut:#5c6068;--line:#dcddd8;--acc:#0b6e5f;--on:#fff}
+@media(prefers-color-scheme:dark){:root{--bg:#141516;--card:#1d1f21;--ink:#e9eaec;--mut:#a2a7af;--line:#33363a;--acc:#4cc3ae;--on:#08221d}}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 system-ui,sans-serif}
+main{max-width:760px;margin:0 auto;padding:32px 18px 64px}
+h1{font-size:1.7rem;margin:0 0 8px}h2{font-size:1.15rem;margin:36px 0 10px}
+.mut{color:var(--mut)}li{margin:4px 0}
+details{background:var(--card);border:1px solid var(--line);border-radius:10px;margin:10px 0;padding:0 14px}
+summary{cursor:pointer;padding:12px 0;font-family:ui-monospace,monospace;font-size:.92rem;overflow-wrap:anywhere}
+.tag{font:600 .72rem system-ui;border:1px solid var(--acc);color:var(--acc);border-radius:99px;padding:1px 8px;margin-left:8px;white-space:nowrap}
+textarea{width:100%;box-sizing:border-box;min-height:260px;font:13px/1.45 ui-monospace,monospace;background:var(--bg);color:var(--ink);border:1px solid var(--line);border-radius:8px;padding:10px}
+button{font:600 .95rem system-ui;background:var(--acc);color:var(--on);border:0;border-radius:8px;padding:9px 16px;cursor:pointer;margin:8px 8px 12px 0}
+button.alt{background:none;color:var(--acc);border:1px solid var(--acc)}
+#msg{font-weight:600}
+input{font:inherit;width:100%;max-width:340px;background:var(--card);color:var(--ink);border:1px solid var(--line);border-radius:8px;padding:8px;margin-top:6px}
+</style></head><body><main>
+<h1>Set up your job-scan profile</h1>
+<p>This page is for people invited to a job scan. It collects what the tool needs to search for jobs for you and email you the good matches. Allow about 30 minutes. You do not need GitHub or any account to fill it in.</p>
+<h2>Before you start</h2>
+<ul>
+<li><b>What happens to your files:</b> The person who invited you (your host) keeps them in a private GitHub repository. An AI model (Claude, by Anthropic) reads your job criteria and CV summary to score jobs. Your search words go to job-search services.</li>
+<li><b>Nothing is sent to employers.</b> You decide where to apply and you do it yourself.</li>
+<li><b>Never include:</b> ID, passport or tax numbers, date of birth, home address, phone, bank details, passwords, or anything about your health.</li>
+<li><b>Leaving:</b> ask your host at any time to stop and delete your profile. Older copies can stay in the repository history unless they also clear it, so ask for that too if you want it.</li>
+</ul>
+<h2>Steps</h2>
+<ol>
+<li>Open each file below and replace the example (a fictional person, "Alex") with your own facts. Start with the four marked Required. Changes are saved in this browser only.</li>
+<li>Keep the punctuation and indentation in the <code>.yaml</code> files. Do not invent experience: the tool repeats what you write.</li>
+<li>Send your files back in one of two ways, under <b>Send it back</b>: as attachments, or as pasted text.</li>
+<li>Attach your CV (PDF) to the same email, without address, phone or date of birth.</li>
+<li>Type your name under <b>Send it back</b>. It goes into the consent text that is sent with your files.</li>
+</ol>
+<h2>Your files</h2>
+<div id="files"></div>
+<h2>Send it back</h2>
+<p><label>Your name, to confirm: <i>I agree that my host stores these files in a private repository, that an AI model reads them to score jobs, and that matches are emailed to me. I can withdraw at any time.</i><br>
+<input id="name" autocomplete="name"></label></p>
+<div class="save"><h3>Option 1: attachments</h3>
+<p>Save one ZIP with your files and the consent text, then attach it to your reply to your host. You can also save files one by one with <b>Save file</b> and attach those, plus <b>Save consent</b>.</p>
+<button id="zip">Save all as one ZIP</button><button class="alt" id="consent">Save consent</button></div>
+<h3>Option 2: pasted text</h3>
+<button id="all">Copy everything for email</button><button class="alt" id="reset">Restore the examples</button>
+<p id="msg" role="status"></p>
+<textarea id="out" hidden aria-label="Text to paste into your email"></textarea>
+<p class="mut">Nothing you type is uploaded by this page: it stays in your browser until you email it. After you send it, your host checks the files, switches your profile on and tells you when to expect the first email.</p>
+</main><script>
+const F=[{"path": "profile.yaml", "src": "profile.example.yaml", "need": "Required", "why": "Your name, email, languages and job searches.", "text": "# Becomes profiles/new_name/profile.yaml. Replace every example value with your own.\ndisplay_name: \"Alex Example\"\n\n# Where your job matches are emailed. Replace it: a placeholder address is refused.\nnotify:\n  email: [\"REPLACE_WITH_YOUR_EMAIL@example.com\"]\n\ntimezone: \"Europe/Lisbon\"\n\n# Languages you work in: tag -> A1..C2, or basic / intermediate / professional / native.\n# Jobs that demand a language below \"professional\" are discarded.\nlanguages:\n  en-GB: professional\n  pt-PT: native\n\ncv:\n  default: general        # the card in cv/general.md\n\n# Cheap filtering before the AI looks at anything.\nprefilter:\n  reject_title:           # titles you never want (keep the quotes)\n    - '\\bjunior\\b'\n    - '\\bintern(ship)?\\b'\n  require_any:            # a job description must mention at least one of these\n    - python\n    - data engineer\n    - analytics\n  max_to_score: 20\n\nweekly_day: 0             # 0 = Monday\npending_fit_floor: 50\npending_limit: 6\n\n# Job searches: put your own words in \"query\".\ndaily_queries:\n  - { source: remotive,  query: \"data engineer\", limit: 40 }\n  - { source: arbeitnow, query: \"data engineer\" }\nweekly_queries: []\n"}, {"path": "01-knowledge/05-job-match.md", "src": "01-knowledge/05-job-match.md", "need": "Required", "why": "What a good job looks like for you. Spend most of your time here.", "text": "# 05 — Job match profile\n\n**The most important file: the AI scores every job against it.**\n\n## Who is being matched\nData engineer, 8 years, Python and SQL, based in Porto.\n\n## Target titles (tier `core`)\n- Senior Data Engineer\n- Analytics Engineer\n\n## Adjacent titles (tier `radar`)\n- Back-end Engineer (Python) in a data-heavy team\n\n## Engagement model\n- Preferred: permanent. Also acceptable: freelance contract of 6 months or more.\n\n## Geography, travel and mode\n- Best: fully remote from Portugal.\n- Acceptable: hybrid near Porto, up to 2 days a week.\n- Not acceptable: relocation.\n\n## Seniority\nSenior or lead. No junior or mid-level.\n\n## Rate\nCurrency EUR. Permanent: at least 55,000 gross a year. Freelance: at least 350 a day.\nA job with no stated pay is not discarded.\n\n## Priority sectors (boost fit)\n- Retail, fintech\n\n## Excluded sectors\n- Gambling\n\n## Deal-breakers (always `discarded`)\n- On-site more than 2 days a week\n- Unpaid tests longer than 2 hours\n- Commission-only or equity-only pay\n\n## Already in the pipeline (do not show again)\n- Companies you are already talking to\n"}, {"path": "cv/general.md", "src": "cv/general.md", "need": "Required", "why": "A short summary of your CV. Add one file per extra CV version.", "text": "---\ntitle: Senior Data Engineer\nupdated: 2026-12-14\n---\n# General\n\n**Use for:** the default. Data engineering and Python back-end roles.\nNever for: front-end roles.\n\n**Emphasis:** 8 years, Python, SQL, Airflow, PostgreSQL, team lead experience.\n\n**Languages:** PT native, EN professional.\n"}, {"path": "authorization.yaml", "src": "authorization.example.yaml", "need": "Required", "why": "What the tool may do. Read it; do not change it.", "text": "# Becomes profiles/new_name/authorization.yaml.\n# Your host sets \"active\" to true after you confirm by email. Job search and email only:\n# nothing is ever applied for or sent to an employer on your behalf.\nactive: false\n\nallowed_actions:\n  - read_job_apis\n  - write_report_to_data_repo\n  - send_summary_email        # to your own notify.email only\n  - queue_applications        # a to-do list; submits nothing\n\napplication_submission:\n  master_switch: false        # stays false\n\nforbidden_actions:\n  - submit_application\n  - contact_recruiter\n  - message_anyone_on_linkedin\n"}, {"path": "01-knowledge/01-profile.md", "src": "01-knowledge/01-profile.md", "need": "Recommended", "why": "Where you are today and your limits.", "text": "# 01 — Current profile\n\n## Role and context today\nData engineer, 8 years. Currently at a mid-size retail company; contract ends in March.\n\n## Working arrangements I can offer (facts)\n- Employment or freelance contract\n- Remote, or hybrid near Porto\n- Can start with one month's notice\n\n## Hard limits\n- No on-call at night\n- No gambling companies\n"}, {"path": "01-knowledge/02-experience.md", "src": "01-knowledge/02-experience.md", "need": "Recommended", "why": "Your experience with concrete results.", "text": "# 02 — Experience and evidence\n\n## Career facts\n- 8 years in data and back-end work\n- Led a team of 3 for 2 years\n\n### EX-01 — Example Retail — 2022 to today\n- Built the daily sales pipeline (Python, Airflow, PostgreSQL)\n- Cut the nightly run from 5 hours to 40 minutes\n\n### EX-02 — Example Bank — 2018 to 2022\n- Reporting services in Python and SQL\n"}, {"path": "01-knowledge/03-positioning.md", "src": "01-knowledge/03-positioning.md", "need": "Optional", "why": "How you want to be seen.", "text": "# 03 — Market positioning (optional)\n\n## Positioning statement\nI make slow, fragile data pipelines fast and boring for retail and finance teams.\n\n## What this positioning excludes on purpose\nPure dashboard work.\n"}, {"path": "01-knowledge/04-direction.md", "src": "01-knowledge/04-direction.md", "need": "Optional", "why": "Where you want to go.", "text": "# 04 — Direction (optional)\n\n## Role families to explore\nData platform lead.\n\n## More of / less of\nMore design and mentoring; less ad-hoc reporting.\n"}, {"path": "apply/config.yaml", "src": "apply/config.yaml", "need": "Set by host", "why": "Shown for completeness; nothing to do.", "text": "# Becomes profiles/new_name/apply/config.yaml. Your host sets this up: you do not edit it.\nmode: manual                  # matches are listed with a link; you apply yourself\n"}];const $=s=>document.querySelector(s),K='jobscan-onboarding:';
+const store={get(k){try{return localStorage.getItem(K+k)}catch(e){return null}},set(k,v){try{localStorage.setItem(K+k,v)}catch(e){}},del(k){try{localStorage.removeItem(K+k)}catch(e){}}};
+const areas=F.map((f,i)=>{const d=document.createElement('details');if(!i)d.open=true;
+const s=document.createElement('summary');s.textContent=f.path;const t=document.createElement('span');t.className='tag';t.textContent=f.need;s.append(t);
+const p=document.createElement('p');p.textContent=f.why;const a=document.createElement('textarea');a.value=store.get(f.path)??f.text;a.spellcheck=false;a.setAttribute('aria-label',f.path);a.oninput=()=>store.set(f.path,a.value);
+const b=document.createElement('button');b.className='alt';b.textContent='Copy this file';b.onclick=()=>copy(a.value,'Copied '+f.path);
+const v=document.createElement('button');v.textContent='Save file';v.className='save';v.onclick=()=>{save(f.path.split('/').pop(),new Blob([a.value],{type:'text/plain'}));$('#msg').textContent=''};
+d.append(s,p,a,v,b);$('#files').append(d);return a});
+async function copy(text,ok){try{await navigator.clipboard.writeText(text);$('#msg').textContent=ok;$('#out').hidden=true}catch(e){const o=$('#out');o.hidden=false;o.value=text;o.focus();o.select();$('#msg').textContent='Copying was blocked. The text below is selected: press Ctrl+C or Cmd+C.'}}
+function save(name,blob){const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=name;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),10000)}
+const picked=()=>F.map((f,i)=>({path:f.path,need:f.need,text:areas[i].value,same:areas[i].value===f.text})).filter(f=>f.need!=='Set by host'&&(f.need==='Required'||!f.same));
+const unchanged=()=>picked().filter(f=>f.same&&f.path!=='authorization.yaml').map(f=>f.path);
+const consent=()=>'I agree that my host stores these files in a private repository, that an AI model reads them to score jobs, and that matches are emailed to me. I can withdraw at any time.\nName: '+$('#name').value.trim()+'\nDate: '+new Date().toLocaleDateString('en-CA')+'\n';
+function named(){if($('#name').value.trim())return true;$('#msg').textContent='Type your name first: it confirms your consent.';$('#name').focus();return false}
+const report=ok=>{const m=unchanged();$('#msg').textContent=m.length?ok+' Still showing the example: '+m.join(', '):ok};
+$('#name').value=store.get('name')??'';$('#name').oninput=()=>store.set('name',$('#name').value);
+$('#all').onclick=()=>{if(!named())return;const body=picked().map(f=>'===== FILE: '+f.path+' =====\n'+f.text.trimEnd()+'\n').join('\n');
+const m=unchanged();copy(body+'\n===== CONSENT =====\n'+consent(),m.length?'Copied, but still showing the example: '+m.join(', '):'Copied. Paste it into your reply to your host and attach your CV.')};
+const CRC=[...Array(256)].map((_,n)=>{for(let k=0;k<8;k++)n=n&1?0xEDB88320^(n>>>1):n>>>1;return n>>>0});
+const crc=b=>{let c=~0;for(const x of b)c=CRC[(c^x)&255]^(c>>>8);return ~c>>>0};
+function zipBlob(files){const enc=new TextEncoder(),parts=[],dir=[];let off=0;const d=new Date(),day=((d.getFullYear()-1980)<<9)|((d.getMonth()+1)<<5)|d.getDate();
+const rec=(size,fields)=>{const b=new Uint8Array(size),v=new DataView(b.buffer);let o=0;for(const [n,x] of fields){n===2?v.setUint16(o,x,true):v.setUint32(o,x,true);o+=n}return b};
+for(const f of files){const n=enc.encode(f.path),data=enc.encode(f.text),c=crc(data),common=[[2,20],[2,0x800],[2,0],[2,0],[2,day],[4,c],[4,data.length],[4,data.length],[2,n.length],[2,0]];
+parts.push(rec(30,[[4,0x04034b50],...common]),n,data);dir.push(rec(46,[[4,0x02014b50],[2,20],...common,[2,0],[2,0],[2,0],[4,0],[4,off]]),n);off+=30+n.length+data.length}
+const size=dir.reduce((t,x)=>t+x.length,0);return new Blob([...parts,...dir,rec(22,[[4,0x06054b50],[2,0],[2,0],[2,files.length],[2,files.length],[4,size],[4,off],[2,0]])],{type:'application/zip'})}
+$('#zip').onclick=()=>{if(!named())return;save('my-job-profile.zip',zipBlob([...picked(),{path:'consent.txt',text:consent()}]));report('Saved my-job-profile.zip. Attach it, and your CV, to your reply to your host.')};
+$('#consent').onclick=()=>{if(!named())return;save('consent.txt',new Blob([consent()],{type:'text/plain'}));$('#msg').textContent='Saved consent.txt.'};
+let armed=false;$('#reset').onclick=()=>{if(!armed){armed=true;$('#reset').textContent='Press again to erase your changes';return}F.forEach((f,i)=>{store.del(f.path);areas[i].value=f.text});armed=false;$('#reset').textContent='Restore the examples';$('#msg').textContent='Examples restored.'};
+</script></body></html>
