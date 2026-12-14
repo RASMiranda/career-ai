@@ -368,12 +368,13 @@ def cmd_all(args) -> int:
             else:
                 rc = _persist(root, work, pid)
                 marker = None
-                payload = _read(_paths(work)["candidates"], {})
-                days.append(payload.get("generated_on", ""))
-                new += payload.get("counts", {}).get("new", 0)
             if rc:
                 failed[pid] = f"{args.cmd} exited {rc}"
                 continue
+            if args.cmd == "commit":  # only a profile that persisted counts in the commit message
+                payload = _read(_paths(work)["candidates"], {})
+                days.append(payload.get("generated_on", ""))
+                new += payload.get("counts", {}).get("new", 0)
             if marker:
                 work.mkdir(parents=True, exist_ok=True)
                 (work / marker).touch()

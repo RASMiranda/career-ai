@@ -127,6 +127,11 @@ def main(argv=None) -> int:
         share = None
         if pid in guest.guests(root):
             share = next((p.get("budget_share") for p in cfg["profiles"] if p["id"] == pid), None) or {}
+            if not isinstance(share, dict) or not all(
+                    isinstance(k, str) and isinstance(v, int) and not isinstance(v, bool) and v >= 0
+                    for k, v in share.items()):
+                raise ConfigError(f"profile {pid}: budget_share must map a source name to a "
+                                  "non-negative integer")
         budget = Budget(root, cfg.get("budgets", {}), args.profile, tz, share=share, keyed=guest.KEYED_SOURCES)
     except ConfigError as exc:  # several profiles and no state folder to choose from
         print(f"config error: {exc}", file=sys.stderr)

@@ -65,7 +65,7 @@ python -m jobscan.pipeline finish  --all --data ../career-data   # prints one SE
 python -m jobscan.pipeline commit  --all --data ../career-data   # one commit and push
 ```
 
-Once there are two profiles: `apply`, `applylog` and `doctor` commands need `--profile <id>`, and the data
+Once there are two profiles: only the `apply` and `applylog` commands need `--profile <id>` (`doctor` takes no `--profile` and reads all profiles), and the data
 repo's workflow must call `jobscan.decide` with `--find`. A malformed `profile.yaml` in any profile stops
 the whole scan, so try a new one in a dry run first.
 

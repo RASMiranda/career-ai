@@ -93,6 +93,39 @@ def test_a_failed_profile_does_not_stop_the_others_and_is_not_published(tmp_path
     assert "profiles/p/state/job-scan-seen.json" in tracked and "profiles/a/state/job-scan-seen.json" not in tracked
 
 
+def test_a_failed_profile_still_commits_its_budget_file_but_not_its_seen_set(tmp_path, collected):
+    data, work = repo(tmp_path), tmp_path / "work"
+    assert run("prepare", data, work) == 0
+    spent = data / "profiles/a/state/job-scan-budget.json"
+    spent.parent.mkdir(parents=True, exist_ok=True)
+    spent.write_text("{}")                                       # requests it already spent still count
+    score(work, "p")
+    assert run("finish", data, work) == 1 and run("commit", data, work) == 1
+    tracked = git(data, "ls-files")
+    assert "profiles/a/state/job-scan-budget.json" in tracked
+    assert "profiles/a/state/job-scan-seen.json" not in tracked
+
+
+def test_a_profile_whose_persist_failed_does_not_count_in_the_commit_message(tmp_path, collected, monkeypatch):
+    data, work = repo(tmp_path), tmp_path / "work"
+    assert run("prepare", data, work) == 0
+    score(work, "p"); score(work, "a")
+    assert run("finish", data, work) == 0
+    real = pipeline._persist
+    monkeypatch.setattr(pipeline, "_persist", lambda root, w, pid: 1 if pid == "a" else real(root, w, pid))
+    assert run("commit", data, work) == 1
+    assert git(data, "log", "-1", "--format=%s").strip() == "job-scan 2026-10-05: 1 new"
+
+
+@pytest.mark.parametrize("share", [10, ["jsearch"], {"jsearch": -1}, {"jsearch": "2"}, {"jsearch": True}])
+def test_a_malformed_guest_budget_share_is_a_config_error(tmp_path, capsys, share):
+    from jobscan import collect
+    data = repo(tmp_path)
+    add_profile(data, "a", {"active": True}, budget_share=share)
+    assert collect.main(["--data", str(data), "--profile", "a", "--out", str(tmp_path / "c.json")]) == 2
+    assert "budget_share" in capsys.readouterr().err
+
+
 def test_nothing_to_score_still_ends_with_one_commit(tmp_path, monkeypatch, capsys):
     data, work = repo(tmp_path), tmp_path / "work"
     monkeypatch.setattr(pipeline.collect, "main", lambda argv: write_candidates(
