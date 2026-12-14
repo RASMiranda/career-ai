@@ -132,7 +132,8 @@ def test_company_with_a_live_application_is_not_auto_approved_again(tmp_path):
     q.set("k1", "interview")
     acfg = policy.apply_cfg({"profiles": [{"id": "p", "apply_config": {"mode": "auto"}}]}, "p")
     status, notes = policy.initial_status(item(company="Acme"), acfg,
-                                          {"application_submission": {"master_switch": True,
+                                          {"application_submission": {"apply_allowed": True,
+                                                                      "master_switch": True,
                                                                       "acknowledged_on": "2026-10-15"}},
                                           q, Blacklist([]))
     assert status == "queued" and any("recently" in n for n in notes)

@@ -2,6 +2,7 @@
 
 Design rules (do not weaken without thinking hard):
 
+* A profile without `apply_allowed: true` is scan-only: nothing is queued or submitted for it (issue #170).
 * Submission is off unless authorization.yaml has master_switch true with a dated acknowledgement (ADR-042).
 * LinkedIn Easy Apply may run in auto only with its own enabled flag, mode auto and a dated LinkedIn
   acknowledgement, and it has its own caps. Every other adapter uses the general caps.
@@ -97,6 +98,8 @@ def recently_applied(queue: Queue, company: str, days: int) -> bool:
 def initial_status(item: dict, acfg: dict, auth: dict, queue: Queue,
                    blacklist: Blacklist) -> tuple[str, list[str]]:
     """Decide the starting status for a freshly queued match, with reasons."""
+    if authz.scan_only(auth):       # second guard: the cli refuses first; a guest never gets an approvable state
+        return "skipped", ["scan-only profile: apply_allowed is not true in authorization.yaml"]
     hit = blacklist.match(item)
     if hit:
         return "skipped", [f"blacklisted company ({hit})"]

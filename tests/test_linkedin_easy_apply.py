@@ -23,7 +23,7 @@ APPLICANT = {"first_name": "Ana", "last_name": "Silva", "email": "ana.private@b.
 LI_JOB = "https://www.linkedin.com/jobs/view/1001"
 LI_CONFIRM = "https://www.linkedin.com/jobs/view/1001/confirmation"
 LINKEDIN_OK = {
-    "master_switch": True, "acknowledged_on": "2026-11-04",
+    "apply_allowed": True, "master_switch": True, "acknowledged_on": "2026-11-04",
     "adapters": {"linkedin_easy_apply": {"mode": "auto", "enabled": True, "cooldown_days": 7,
                                          "caps": {"per_day": 2, "per_week": 5, "per_company_days": 30}}}}
 AUTH = {"application_submission": LINKEDIN_OK, "linkedin_tos_acknowledgement": {"acknowledged_on": "2026-11-04"}}

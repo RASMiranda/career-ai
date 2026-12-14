@@ -20,7 +20,8 @@ def _authorization(root, pid, active=True):
     path = root / "profiles" / pid / "authorization.yaml"
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(yaml.safe_dump({"active": active,
-                                    "application_submission": {"master_switch": False, "acknowledged_on": ""}}),
+                                    "application_submission": {"apply_allowed": True, "master_switch": False,
+                                                               "acknowledged_on": ""}}),
                     encoding="utf-8")
 
 
