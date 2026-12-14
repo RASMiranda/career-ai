@@ -192,8 +192,9 @@ def main(argv=None) -> int:
                 log.finish(entry, HEALTH_NOT_RUN)
                 continue
             if budget.remaining(source) <= 0:
-                errors.append(f"{source}: monthly budget exhausted, skipped")
-                reasons.setdefault(source, "monthly budget exhausted")
+                stopped = budget.stop_reason(source)
+                errors.append(f"{source}: {stopped}, skipped")
+                reasons.setdefault(source, stopped)
                 outcomes.setdefault(source, []).append(HEALTH_NOT_RUN)
                 log.finish(entry, HEALTH_NOT_RUN)
                 continue

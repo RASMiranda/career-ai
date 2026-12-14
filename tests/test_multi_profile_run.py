@@ -179,6 +179,19 @@ def test_the_monthly_limit_is_shared_and_a_guest_gets_nothing_by_default(tmp_pat
     assert Budget(data, {"jsearch": 8}, "a", share={"jsearch": 5}).remaining("jsearch") == 1
 
 
+def test_stop_reason_tells_a_guest_share_from_a_spent_pool(tmp_path):
+    data = repo(tmp_path)
+    owner = Budget(data, {"jsearch": 10}, "p")
+    owner.spend("jsearch", 7); owner.save()
+    assert Budget(data, {"jsearch": 10}, "a", share={}).stop_reason("jsearch") == "budget share 0"
+    used = Budget(data, {"jsearch": 10}, "a", share={"jsearch": 2})
+    used.spend("jsearch", 2)
+    assert used.stop_reason("jsearch") == "guest budget share used"
+    owner.spend("jsearch", 3); owner.save()
+    assert Budget(data, {"jsearch": 10}, "a", share={"jsearch": 5}).stop_reason("jsearch") == "monthly budget exhausted"
+    assert Budget(data, {"jsearch": 10}, "p").stop_reason("jsearch") == "monthly budget exhausted"
+
+
 def test_decide_find_picks_the_profile_that_holds_the_job(tmp_path, capsys):
     data = repo(tmp_path)
     queue = Queue(data, "p")

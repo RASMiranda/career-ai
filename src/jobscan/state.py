@@ -78,6 +78,14 @@ class Budget:
             left = min(left, self.share.get(source, 0) - own)
         return max(0, left)
 
+    def stop_reason(self, source: str) -> str:
+        """Why `remaining` is 0: the guest's own share (0 or used up) or the spent shared pool."""
+        limit = self.limits.get(source)
+        pool = 10**6 if limit is None else limit - self.data[self.month].get(source, 0) - self.others.get(source, 0)
+        if pool > 0 and self.share is not None and (limit is not None or source in self.keyed):
+            return "budget share 0" if self.share.get(source, 0) <= 0 else "guest budget share used"
+        return "monthly budget exhausted"
+
     def spend(self, source: str, n: int = 1) -> None:
         self.data[self.month][source] = self.data[self.month].get(source, 0) + n
 
