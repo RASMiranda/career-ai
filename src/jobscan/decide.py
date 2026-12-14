@@ -67,14 +67,34 @@ def apply_decision(root: Path, title: str, profile: str | None = None) -> str:
     return f"{ACTIONS[action]}: {item['title']} — {item['company']}"
 
 
+def find_profile(root: Path, title: str) -> str:
+    """The one profile whose queue holds the job ``title`` names."""
+    _, prefix = parse_title(title)
+    hits = []
+    for pid in layout.profile_ids(root):
+        try:
+            Queue(root, pid).resolve(prefix)
+        except KeyError:
+            continue
+        hits.append(pid)
+    if len(hits) != 1:
+        raise ValueError(f"{prefix}: " + ("no profile's queue holds that job" if not hits
+                                          else "more than one profile's queue holds that job"))
+    return hits[0]
+
+
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description="Apply an email-link decision (run by the data repo's workflow).")
     ap.add_argument("--data", required=True)
     ap.add_argument("--title", required=True, help="the issue title, 'done KEY8' or 'skip KEY8'")
     ap.add_argument("--profile", help="profile id (default: the only profile; several need this option)")
+    ap.add_argument("--find", action="store_true",
+                    help="without --profile, use the one profile whose queue holds the job")
     args = ap.parse_args(argv)
     try:
-        pid = layout.default_profile(Path(args.data), args.profile)
+        root = Path(args.data)
+        pid = find_profile(root, args.title) if args.find and not args.profile else \
+            layout.default_profile(root, args.profile)
         print(apply_decision(Path(args.data), args.title, pid))
     except (ValueError, KeyError, ConfigError) as exc:
         print(f"error: {exc}", file=sys.stderr)

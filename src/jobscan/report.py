@@ -260,6 +260,8 @@ def main(argv=None) -> int:
               file=sys.stderr)
         return 1
 
+    if args.profile:  # one profile's run builds only that profile's email and deliveries
+        cfg["profiles"] = [p for p in cfg["profiles"] if p["id"] == args.profile]
     matches, pending = _bucket(candidates, decisions, cfg["profiles"])
 
     md = render_markdown(day, matches, pending, candidates.get("errors", []),

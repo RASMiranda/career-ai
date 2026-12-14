@@ -125,7 +125,9 @@ not to the scheduled scan above. Standing authorization from the owner: commit,
 push and merge in `career-ai` whenever that is needed to complete the task,
 without asking again. Use a feature branch and a pull request (squash-merge once
 `python -m pytest -q` passes); never force-push `main`. Never put personal data
-or credentials in a commit. The scan routine's rules above still hold during a
+or credentials in a commit. Prefer the SDLC engine for a change: open or reuse an issue and apply
+`agent:*` labels, and work on a branch or PR directly only when the owner asks for that or the engine cannot do the
+step (a protected path, or a run that failed); say which. The scan routine's rules above still hold during a
 scan run. Issues are the ticketing system and the `sdlc` workflow runs the role agents (`docs/SDLC.md`, ADR-025);
 those agents never merge, push to `main` or change the protected paths. When the owner asks, a development session may fetch a few public pages for a test or a
 fixture, only through `python -m jobscan.fetchpage` (ADR-021): it never logs in to a site, never

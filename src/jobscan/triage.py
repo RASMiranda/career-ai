@@ -17,7 +17,7 @@ import html
 import re
 from pathlib import Path
 
-from . import layout
+from . import guest, layout
 from .config import ConfigError
 from .cv import catalog
 
@@ -191,10 +191,12 @@ def auto_decision(candidate: dict, reason: str) -> dict:
             "why": f"prefilter: {reason}", "caution": "", "next_action": "None"}
 
 
-def triage(payload: dict, cfg: dict) -> tuple[list[dict], list[dict], list[dict]]:
+def triage(payload: dict, cfg: dict, guests: frozenset | set = frozenset()) -> tuple[list[dict], list[dict], list[dict]]:
     """Return (auto decisions, candidates for the model, candidates deferred by the cap)."""
     rules = {p["id"]: rules_for(p) for p in cfg["profiles"]}
     default = rules_for({})
+    for pid in guests & set(rules):
+        rules[pid] = {**rules[pid], "max_to_score": min(rules[pid]["max_to_score"], guest.MAX_TO_SCORE)}
     auto, to_score, deferred, scored = [], [], [], {}
     for c in payload["candidates"]:
         pid = c.get("profile")
