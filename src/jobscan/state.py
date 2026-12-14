@@ -9,6 +9,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from . import clock
+from . import layout
 from .layout import moved_path
 
 
@@ -51,18 +52,39 @@ class Seen:
 class Budget:
     """Monthly request counter for quota-limited APIs."""
 
-    def __init__(self, root: Path, limits: dict, pid: str | None = None, tz: str | None = None):
+    def __init__(self, root: Path, limits: dict, pid: str | None = None, tz: str | None = None,
+                 share: dict | None = None, keyed: tuple = ()):
+        """``share`` is None for the owner. For a guest it is the most the guest may itself spend per
+        source in a month; a keyed or limited source that it does not name gets 0 (ADR-107)."""
+        self.share, self.keyed = share, keyed
         self.path = moved_path(root, "state/job-scan-budget.json", pid)
         self.limits = limits or {}
         self.data = _read(self.path, {})
         self.month = clock.today(tz).strftime("%Y-%m")  # rolls over on the profile-timezone date, not UTC
         self.data.setdefault(self.month, {})
+        # One monthly limit per source for all profiles: add up what the others spent this month.
+        self.others: dict[str, int] = {}
+        for other in layout.profile_ids(root):
+            path = moved_path(root, "state/job-scan-budget.json", other)
+            if path != self.path:
+                for source, n in _read(path, {}).get(self.month, {}).items():
+                    self.others[source] = self.others.get(source, 0) + n
 
     def remaining(self, source: str) -> int:
+        own = self.data[self.month].get(source, 0)
         limit = self.limits.get(source)
-        if limit is None:
-            return 10**6
-        return max(0, limit - self.data[self.month].get(source, 0))
+        left = 10**6 if limit is None else limit - own - self.others.get(source, 0)
+        if self.share is not None and (limit is not None or source in self.keyed):
+            left = min(left, self.share.get(source, 0) - own)
+        return max(0, left)
+
+    def stop_reason(self, source: str) -> str:
+        """Why `remaining` is 0: the guest's own share (0 or used up) or the spent shared pool."""
+        limit = self.limits.get(source)
+        pool = 10**6 if limit is None else limit - self.data[self.month].get(source, 0) - self.others.get(source, 0)
+        if pool > 0 and self.share is not None and (limit is not None or source in self.keyed):
+            return "budget share 0" if self.share.get(source, 0) <= 0 else "guest budget share used"
+        return "monthly budget exhausted"
 
     def spend(self, source: str, n: int = 1) -> None:
         self.data[self.month][source] = self.data[self.month].get(source, 0) + n

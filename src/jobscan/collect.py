@@ -11,7 +11,7 @@ import calendar
 from datetime import date
 from pathlib import Path
 
-from . import clip, clock, queryrecord
+from . import clip, clock, guest, layout, queryrecord
 from .config import ConfigError, data_root, load_config, secret
 from .blacklist import Blacklist
 from .cv import catalog
@@ -123,7 +123,16 @@ def main(argv=None) -> int:
             return 0
         tz = clock.timezone_for(cfg, args.profile)
         seen = Seen(root, args.profile, tz)
-        budget = Budget(root, cfg.get("budgets", {}), args.profile, tz)
+        pid = args.profile or layout.default_profile(root)
+        share = None
+        if pid in guest.guests(root):
+            share = next((p.get("budget_share") for p in cfg["profiles"] if p["id"] == pid), None) or {}
+            if not isinstance(share, dict) or not all(
+                    isinstance(k, str) and isinstance(v, int) and not isinstance(v, bool) and v >= 0
+                    for k, v in share.items()):
+                raise ConfigError(f"profile {pid}: budget_share must map a source name to a "
+                                  "non-negative integer")
+        budget = Budget(root, cfg.get("budgets", {}), args.profile, tz, share=share, keyed=guest.KEYED_SOURCES)
     except ConfigError as exc:  # several profiles and no state folder to choose from
         print(f"config error: {exc}", file=sys.stderr)
         return 2
@@ -183,8 +192,9 @@ def main(argv=None) -> int:
                 log.finish(entry, HEALTH_NOT_RUN)
                 continue
             if budget.remaining(source) <= 0:
-                errors.append(f"{source}: monthly budget exhausted, skipped")
-                reasons.setdefault(source, "monthly budget exhausted")
+                stopped = budget.stop_reason(source)
+                errors.append(f"{source}: {stopped}, skipped")
+                reasons.setdefault(source, stopped)
                 outcomes.setdefault(source, []).append(HEALTH_NOT_RUN)
                 log.finish(entry, HEALTH_NOT_RUN)
                 continue
@@ -203,12 +213,13 @@ def main(argv=None) -> int:
             log.finish(entry, HEALTH_OK, endpoint=getattr(results, "endpoint", ""))
 
     # Jobs the owner clipped from pages they saved (jobscan.clip): same filters as any source.
-    profiles = {p["id"] for p in cfg["profiles"] if not args.profile or p["id"] == args.profile}
+    known = {p["id"] for p in cfg["profiles"]}
+    profiles = {p for p in known if not args.profile or p == args.profile}
     clipped = clip.pending(root, seen)
     for pid, cand in clipped:
         if pid in profiles:
             consider(cand, Blacklist.from_config(cfg, pid))
-        else:
+        elif pid not in known:  # another profile's clip waits for its own run and is never named here
             errors.append(f"clip: unknown profile {pid!r}")
 
     # Every registered source is reported: one the profile names but that did not run today (a weekly
