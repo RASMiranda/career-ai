@@ -27,7 +27,7 @@ jobs:
       - id: apply
         run: |
           set +e
-          out=$(PYTHONPATH=career-ai/src python -m jobscan.decide --data . --title "$TITLE" 2>&1)
+          out=$(PYTHONPATH=career-ai/src python -m jobscan.decide --data . --find --title "$TITLE" 2>&1)
           echo "code=$?" >> "$GITHUB_OUTPUT"
           echo "msg=$out" >> "$GITHUB_OUTPUT"
       - if: steps.apply.outputs.code == '0'
