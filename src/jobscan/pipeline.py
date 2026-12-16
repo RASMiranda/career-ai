@@ -220,6 +220,8 @@ def _finish(root: Path, cfg: dict, work: Path, pid: str | None, commit_if_no_ema
           f" · blacklisted: {counts.get('blacklisted', '?')} · source errors: {len(payload.get('errors', []))}")
     for line in payload.get("weekly", []):
         print("  " + line)
+    for line in payload.get("notes", []):  # configuration notes: not errors
+        print("  note: " + line)
     ran = payload.get("sources_run")
     if ran is not None:
         print("  sources run: " + (", ".join(ran) or "none"))

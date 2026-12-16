@@ -102,7 +102,7 @@ def funnel_text(candidates: dict, decisions: list | None, profiles: list | None 
 
 
 def render_markdown(day: str, matches: list, pending: list, errors: list,
-                    health: dict | None = None, funnel: str = "") -> str:
+                    health: dict | None = None, funnel: str = "", notes: list | None = None) -> str:
     lines = [f"# Job scan — {day}", "",
              f"{len(matches)} match(es), {len(pending)} to verify.", ""]
     if health_text(health):
@@ -129,6 +129,8 @@ def render_markdown(day: str, matches: list, pending: list, errors: list,
         lines += ["## To verify (thin source data)", ""]
         lines += [f"- {p['title']} — {p['company']} · fit {p['fit']} · {p['url']}"
                   for p in pending] + [""]
+    if notes:  # configuration, not failures: a guest source that was never granted a share
+        lines += ["## Not configured", ""] + [f"- {n}" for n in notes] + [""]
     if errors:
         lines += ["## Run notes", ""] + [f"- {e}" for e in errors] + [""]
     lines += ["---", "_Nothing was submitted or sent on your behalf._"]
@@ -265,7 +267,8 @@ def main(argv=None) -> int:
     matches, pending = _bucket(candidates, decisions, cfg["profiles"])
 
     md = render_markdown(day, matches, pending, candidates.get("errors", []),
-                         candidates.get("source_health"), funnel_text(candidates, decisions, cfg["profiles"]))
+                         candidates.get("source_health"), funnel_text(candidates, decisions, cfg["profiles"]),
+                         candidates.get("notes", []))
     report_file.parent.mkdir(parents=True, exist_ok=True)
     report_file.write_text(md, encoding="utf-8")
     out_dir = Path(args.out_dir)

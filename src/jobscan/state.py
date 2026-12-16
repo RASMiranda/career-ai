@@ -86,6 +86,18 @@ class Budget:
             return "budget share 0" if self.share.get(source, 0) <= 0 else "guest budget share used"
         return "monthly budget exhausted"
 
+    def never_granted(self, source: str) -> str | None:
+        """Why a guest never had a share of ``source``: "no share set" (key absent) or "share set to 0".
+        None for a used-up share, a spent pool or the owner. Reporting only: `remaining` decides access."""
+        limit = self.limits.get(source)
+        pool = 10**6 if limit is None else limit - self.data[self.month].get(source, 0) - self.others.get(source, 0)
+        if pool > 0 and self.share is not None and (limit is not None or source in self.keyed):
+            if source not in self.share:
+                return "no share set"
+            if self.share[source] <= 0:
+                return "share set to 0"
+        return None
+
     def spend(self, source: str, n: int = 1) -> None:
         self.data[self.month][source] = self.data[self.month].get(source, 0) + n
 
