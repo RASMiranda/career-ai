@@ -61,7 +61,7 @@ def health_text(health: dict | None) -> str:
     """One line per run: each source's status (collect's ``source_health``). Empty when there is none."""
     if not health:
         return ""
-    return "Sources: " + " · ".join(f"{name} {status.replace('-', ' ')}"  # token "not-configured" shows as words
+    return "Sources: " + " · ".join(f"{name} {'not configured' if status == 'not-configured' else status}"
                                     for name, status in sorted(health.items()))
 
 
