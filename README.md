@@ -55,6 +55,8 @@ the guest's files live there, never here.
 With two or more profiles, every one without `apply_allowed` is a **scan-only guest** (ADR-107): one guest
 at most, 20 candidates scored per run, no keyed-source requests unless `budget_share` says so, never queued
 or applied for. The monthly limits in `config.yaml → budgets` cover all profiles together.
+A keyed source with no share (or a share of `0`) is skipped and reported once as `not configured`
+(`no share set` or `share set to 0`), not as source errors; a share used up mid-month stays an error.
 
 The daily scan then uses the `--all` commands, one folder per profile under `/tmp/<id>`:
 

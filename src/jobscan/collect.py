@@ -42,6 +42,8 @@ def source_health(outcomes: list) -> str:
         return HEALTH_FAILED
     if any(isinstance(o, int) for o in outcomes):
         return HEALTH_EMPTY
+    if outcomes and all(o == HEALTH_NOT_CONFIGURED for o in outcomes):  # a guest never granted a share
+        return HEALTH_NOT_CONFIGURED
     return HEALTH_NOT_RUN
 
 
@@ -143,6 +145,7 @@ def main(argv=None) -> int:
     weekly_notes: list[str] = []
 
     collected, skipped_seen, errors = {}, 0, []
+    notes: list[str] = []  # configuration notes (a guest share never granted): shown apart, never counted as errors
     blocked: dict[str, int] = {}
     outcomes: dict[str, list] = {}  # source -> one entry per query: result count, "failed" or "not-run"
     reasons: dict[str, str] = {}  # source -> short fixed reason it did not run (never job text)
@@ -192,6 +195,15 @@ def main(argv=None) -> int:
                 log.finish(entry, HEALTH_NOT_RUN)
                 continue
             if budget.remaining(source) <= 0:
+                unset = budget.never_granted(source)
+                if unset:  # configuration, not a failure: one note per source, no error line (ADR-107)
+                    text = f"{source}: not configured ({unset})"
+                    text = text if len(cfg["profiles"]) == 1 else f"[{profile['id']}] {text}"
+                    if text not in notes:
+                        notes.append(text)
+                    outcomes.setdefault(source, []).append(HEALTH_NOT_CONFIGURED)
+                    log.finish(entry, HEALTH_NOT_RUN)
+                    continue
                 stopped = budget.stop_reason(source)
                 errors.append(f"{source}: {stopped}, skipped")
                 reasons.setdefault(source, stopped)
@@ -237,6 +249,7 @@ def main(argv=None) -> int:
                    "blacklisted": sum(blocked.values()), "clipped": len(clipped)},
         "blocked_by": blocked,
         "errors": errors,
+        "notes": notes,
         "source_health": health,
         "source_counts": source_counts,
         "sources_run": sorted(n for n, st in health.items() if st not in (HEALTH_NOT_RUN, HEALTH_NOT_CONFIGURED)),
@@ -260,6 +273,8 @@ def main(argv=None) -> int:
         print(f"  - blocked {n} from {name}")
     for err in errors:
         print(f"  ! {err}")
+    for line in notes:
+        print(f"  note: {line}")
     if health:
         print("sources: " + " · ".join(
             f"{n} {st}" + (f" ({reasons[n]})" if st == HEALTH_NOT_RUN and n in reasons else "")
