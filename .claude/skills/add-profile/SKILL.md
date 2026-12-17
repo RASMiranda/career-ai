@@ -37,6 +37,12 @@ address, contact detail, salary, rate or work-authorisation answer.
      Adzuna serves only these `country` codes: at au be br ca ch de es fr gb in it mx nl nz pl sg us za
      (no `pt`); any other code fails with `unsupported-country` and collects nothing. For a country
      outside the list use `jsearch` with `country: <alpha-2>` (without it JSearch uses its default, `us`).
+   - `budget_share` (scan-only guests only, ADR-107): ask the person first: "Should this guest get a
+     monthly share of the keyed sources (JSearch, Adzuna)?" Default: none. If yes, set `budget_share` per
+     source to the guest's daily query count for that source times 31. Warn if the guest's daily queries
+     times 31 exceed the share, and if the owner's daily use plus the share exceeds the limit in
+     `config.yaml → budgets`. Without a share a keyed query makes no request and is reported as
+     `not configured`, not as an error.
    - `applicant` and `answers`: leave the values empty unless the person gives
      them, and only needed for `apply run`. Never fill them from a CV.
    - Optional `blacklist:` (same shape as the global one) for this person only.
