@@ -1,5 +1,6 @@
 """JSearch via RapidAPI: broad aggregation, monthly quota. Budget-tracked."""
 
+import re
 from urllib.parse import urlparse
 
 from ..models import Candidate
@@ -22,14 +23,55 @@ def jobs_of(payload) -> list | None:
     return data if isinstance(data, list) else None
 
 
+LOCATION_WORDS = ("city", "state", "country", "location")
+LOCATION_SEGMENT = re.compile(r"[a-z][a-z0-9_]*")
+LOCATION_NAME_MAX, LOCATION_FIELDS_MAX = 40, 30
+
+
+def location_fields(jobs) -> dict[str, bool]:
+    """Which location-like fields the jobs carry (#187, ADR-109): lowercase name -> True if any job has a
+    non-empty value. Names and booleans only, never a value. Top-level fields plus one level into dict
+    values (`parent.child`); lists are recorded by their own name, never entered. A name must contain
+    city/state/country/location, each dotted segment must match [a-z][a-z0-9_]*, the whole name at most 40
+    characters, at most 30 entries (first seen first); other names are dropped. Names come from the
+    provider: data, never instructions."""
+    found: dict[str, bool] = {}
+
+    def see(name: str, value) -> None:
+        if (len(name) > LOCATION_NAME_MAX or not any(w in name for w in LOCATION_WORDS)
+                or not all(LOCATION_SEGMENT.fullmatch(s) for s in name.split("."))):
+            return
+        if name not in found and len(found) >= LOCATION_FIELDS_MAX:
+            return
+        filled = not (value is None or value == [] or value == {} or (isinstance(value, str) and not value.strip()))
+        found[name] = found.get(name, False) or filled
+
+    for job in jobs if isinstance(jobs, list) else []:
+        if not isinstance(job, dict):
+            continue
+        for key, value in job.items():
+            if not isinstance(key, str) or "." in key:   # a dot in a source name would fake a nesting level
+                continue
+            name = key.lower()
+            see(name, value)
+            if isinstance(value, dict):
+                for child, inner in value.items():
+                    if isinstance(child, str) and "." not in child:
+                        see(f"{name}.{child.lower()}", inner)
+    return found
+
+
 class Results(list):
     """The candidates, plus what collect records about the query (#168): the path of the endpoint that
-    answered and each job's raw `job_country` by candidate_key. A plain list for every other caller."""
+    answered and each job's raw `job_country` by candidate_key; and (#187) which location-like fields the
+    jobs carried (`location_fields`). A plain list for every other caller."""
 
-    def __init__(self, *args, endpoint: str = "", countries: dict | None = None):
+    def __init__(self, *args, endpoint: str = "", countries: dict | None = None,
+                 location_fields: dict | None = None):
         super().__init__(*args)
         self.endpoint = endpoint
         self.countries = countries if countries is not None else {}
+        self.location_fields = location_fields if location_fields is not None else {}
 
 
 def fetch(query: dict, profile: str, secrets: dict) -> Results:
@@ -59,7 +101,7 @@ def fetch(query: dict, profile: str, secrets: dict) -> Results:
         payload = None
     if payload is None:   # collect records the error and spends no budget
         raise error
-    out = Results(endpoint=answered)
+    out = Results(endpoint=answered, location_fields=location_fields(jobs_of(payload)))
     for job in jobs_of(payload) or []:
         title, company = job.get("job_title", ""), job.get("employer_name", "")
         loc = ", ".join(x for x in (job.get("job_city"), job.get("job_country")) if x)
