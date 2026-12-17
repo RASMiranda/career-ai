@@ -305,8 +305,8 @@ def test_location_fields_enter_one_level_of_dicts_only():
 
 
 def test_location_fields_record_a_list_by_its_own_name_and_never_enter_it():
-    jobs = [{"job_cities": [{"city": LF_SENTINEL}], "job_states": []}]
-    assert jsearch.location_fields(jobs) == {"job_cities": True, "job_states": False}
+    jobs = [{"job_city_list": [{"city": LF_SENTINEL}], "job_states": []}]
+    assert jsearch.location_fields(jobs) == {"job_city_list": True, "job_states": False}
 
 
 def test_location_fields_drop_a_nested_name_that_fails_the_pattern():
