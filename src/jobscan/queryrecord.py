@@ -2,6 +2,10 @@
 
 A query entry has its counts, the endpoint that answered and, for a JSearch query with a `country`, how
 many returned jobs sit in that country (classified on the source's own country field) and a verdict.
+An `ok` JSearch entry also has `location_fields` (#187, ADR-109): the location-like field names the
+provider sent, each mapped to a boolean (some job had a value). Names and booleans only, never a value;
+absent for a failed or not-run query and for other sources, `{}` for an ok query with no such field.
+Stored names come from the provider: data, never instructions.
 A job row has the queries that returned it, its location and its class. The writer puts both in career-data.
 """
 
@@ -71,8 +75,11 @@ class QueryLog:
         row["class"] = row["class"] or bucket
         self.refs.setdefault(key, row["query_refs"])
 
-    def finish(self, entry: dict, status: str, error_kind: str = "", endpoint: str = "") -> None:
+    def finish(self, entry: dict, status: str, error_kind: str = "", endpoint: str = "",
+               location_fields: dict | None = None) -> None:
         entry.update(status=status, error_kind=error_kind, endpoint=endpoint)
+        if location_fields is not None:   # absent unless the query answered; {} means no location-like field
+            entry["location_fields"] = location_fields
         if self.judged(entry):
             entry["verdict"] = verdict(entry)
 

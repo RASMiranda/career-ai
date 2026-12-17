@@ -437,3 +437,88 @@ def test_the_new_payload_still_goes_through_triage_validate_and_the_funnel(tmp_p
     assert validate.main(["--data", str(data), "--candidates", str(data / "candidates.json"),
                           "--decisions", str(data / "decisions.json")]) == 0
     assert isinstance(report.funnel_text(payload, decisions), str)
+
+
+# ---- #187: location_fields in the query entry (names and booleans, never values) ---------------
+
+LF_VALUES = ("STATE-VALUE-SENTINEL-4d2", "REGION-VALUE-SENTINEL-4d2")
+
+
+def with_lf(results, fields):
+    results.location_fields = fields
+    return results
+
+
+def without_lf(entry):
+    return {k: v for k, v in entry.items() if k != "location_fields"}
+
+
+def test_an_ok_jsearch_entry_has_location_fields_even_when_empty(tmp_path, monkeypatch, capsys):
+    repo(tmp_path, [jsq("a"), jsq("b", None), jsq("c", None)])
+    script(monkeypatch, "jsearch", {
+        "a": with_lf(res(job("a1", "PT")), {"job_city": True, "job_state": False}),
+        "b": with_lf(res(job("b1", "PT")), {}),
+        "c": res()})                                                               # Results default: {}
+    payload, _ = run(tmp_path, capsys)
+    q = by_query(payload)
+    assert q["a"]["location_fields"] == {"job_city": True, "job_state": False}
+    assert "location_fields" in q["b"] and q["b"]["location_fields"] == {}
+    assert "location_fields" in q["c"] and q["c"]["location_fields"] == {}
+    (saved,) = qfiles(tmp_path)
+    assert json.loads(saved.read_text(encoding="utf-8"))["queries"] == payload["queries"]
+
+
+def test_failed_and_not_run_entries_have_no_location_fields_key(tmp_path, monkeypatch, capsys):
+    repo(tmp_path, [jsq("a"), jsq("b"), jsq("c"), {"source": "nosuchsource", "query": "n"}],
+         config={"budgets": {"jsearch": 1}})              # a failure spends no budget: b runs, c is over budget
+    script(monkeypatch, "jsearch", {"b": with_lf(res(job("a1", "PT")), {"job_city": True}),
+                                    "a": SourceError("jsearch", "server", 500), "c": res(job("c1", "PT"))})
+    b, a, c, n = run(tmp_path, capsys)[0]["queries"]
+    assert (b["status"], a["status"], c["status"], n["status"]) == ("failed", "ok", "not-run", "not-run")
+    assert a["location_fields"] == {"job_city": True}
+    for e in (b, c, n):                                                            # absent, not {}
+        assert "location_fields" not in e
+    assert b["error_kind"] == "server" and b["returned"] == 0 and b["verdict"] == "NO-DATA"
+    assert c["returned"] == 0 and c["endpoint"] == ""
+
+
+def test_a_source_that_is_not_jsearch_has_no_location_fields_key(tmp_path, monkeypatch, capsys):
+    repo(tmp_path, [{"source": "adzuna", "query": "z", "country": "gb"}, {"source": "arbeitnow", "query": "r"}])
+    script(monkeypatch, "adzuna", {"z": plain(job("z1", "GB", source="adzuna"))})
+    script(monkeypatch, "arbeitnow", {"r": []})
+    for e in run(tmp_path, capsys)[0]["queries"]:
+        assert e["status"] == "ok" and "location_fields" not in e
+
+
+def test_no_location_value_reaches_the_record_the_payload_or_stdout(tmp_path, monkeypatch, capsys):
+    jobs = [{"job_id": "1", "job_title": "Dev", "employer_name": "Acme", "job_apply_link": "https://example.test/1",
+             "job_country": "PT", "job_state": LF_VALUES[0], "employer": {"region": LF_VALUES[1]}}]
+    monkeypatch.setattr(jsearch, "fetch_json", lambda *a, **k: {"data": {"jobs": jobs}})
+    repo(tmp_path, [jsq("a")])
+    monkeypatch.setitem(REGISTRY, "jsearch", lambda q, p, s=None: jsearch.fetch(q, p, {"RAPIDAPI_KEY": "k"}))
+    payload, out = run(tmp_path, capsys)
+    (e,) = payload["queries"]
+    assert e["location_fields"] == {"job_country": True, "job_state": True}      # names only (employer.region has no keyword)
+    texts = [out, json.dumps(payload), "".join(p.read_text(encoding="utf-8") for p in qfiles(tmp_path))]
+    for text in texts:
+        assert not any(v in text for v in LF_VALUES)
+
+
+def test_the_diagnostic_changes_nothing_else_in_the_run(tmp_path, monkeypatch, capsys):
+    def build(fields):
+        return {"a": with_lf(res(job("a1", "PT", location="Lisboa, PT"), job("a2", "DE"), job("a3", "")), fields),
+                "b": with_lf(res(job("a1", "PT", location="Lisboa, PT"), job("b1", "PT")), fields)}
+    runs = []
+    for name, fields in (("plain", {}), ("rich", {"job_city": True, "job_state": False, "employer.city": True})):
+        root = tmp_path / name
+        root.mkdir()
+        repo(root, [jsq("a"), jsq("b")])
+        script(monkeypatch, "jsearch", build(fields))
+        runs.append(run(root, capsys)[0])
+    plain_run, rich_run = runs
+    assert [without_lf(e) for e in plain_run["queries"]] == [without_lf(e) for e in rich_run["queries"]]
+    for key in ("candidates", "jobs", "counts"):
+        assert plain_run[key] == rich_run[key]
+    assert [queryrecord.line(e) for e in plain_run["queries"]] == [queryrecord.line(e) for e in rich_run["queries"]]
+    assert all("location_fields" not in queryrecord.line(e) for e in rich_run["queries"])
+    assert [e["verdict"] for e in rich_run["queries"]] == ["FAIL", "PASS"]

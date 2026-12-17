@@ -280,3 +280,111 @@ def test_jsearch_reports_the_endpoint_that_answered_and_sends_country_to_every_c
     assert len(sent) == (2 if v2_fails else 1)
     assert all(params["country"] == "pt" for _, params in sent)
     assert out.countries == {out[0].candidate_key: "PT", out[1].candidate_key: ""}
+
+
+# ---- #187: which location-like fields JSearch sent (names and booleans, never values) ------------
+
+LF_SENTINEL = "LOCVALUE-SENTINEL-7c1"
+
+
+def test_location_fields_issue_case_two_valid_names_and_one_invalid():
+    jobs = [{"job_title": "Dev", "job_city": "", "job_state": LF_SENTINEL, "job-city": LF_SENTINEL}]
+    out = jsearch.location_fields(jobs)
+    assert out == {"job_city": False, "job_state": True}
+    assert LF_SENTINEL not in repr(out)
+
+
+def test_location_fields_are_ored_across_all_jobs():
+    jobs = [{"job_city": None}, {"job_city": LF_SENTINEL}, {"job_city": ""}]
+    assert jsearch.location_fields(jobs) == {"job_city": True}
+
+
+def test_location_fields_enter_one_level_of_dicts_only():
+    jobs = [{"employer": {"city": LF_SENTINEL, "geo": {"city": LF_SENTINEL}}}]
+    assert jsearch.location_fields(jobs) == {"employer.city": True}
+
+
+def test_location_fields_record_a_list_by_its_own_name_and_never_enter_it():
+    jobs = [{"job_city_list": [{"city": LF_SENTINEL}], "job_states": []}]
+    assert jsearch.location_fields(jobs) == {"job_city_list": True, "job_states": False}
+
+
+def test_location_fields_drop_a_nested_name_that_fails_the_pattern():
+    jobs = [{"employer": {"City-X": LF_SENTINEL, "1city": LF_SENTINEL, "city": LF_SENTINEL}}]
+    assert jsearch.location_fields(jobs) == {"employer.city": True}
+
+
+def test_location_fields_lowercase_the_name():
+    assert jsearch.location_fields([{"Job_STATE": LF_SENTINEL}]) == {"job_state": True}
+
+
+def test_location_fields_name_length_limit_is_40_counting_everything():
+    ok, too_long = "job_city" + "x" * 32, "job_city" + "x" * 33
+    assert len(ok) == 40 and len(too_long) == 41
+    assert jsearch.location_fields([{ok: "v", too_long: "v"}]) == {ok: True}
+
+
+@pytest.mark.parametrize("name", ["job-city", "job city", "job.city", "1city", "_city", "job_city!"])
+def test_location_fields_drop_names_that_fail_the_pattern(name):
+    assert jsearch.location_fields([{name: LF_SENTINEL, "job_country": "PT"}]) == {"job_country": True}
+
+
+def test_location_fields_keep_at_most_30_entries_first_seen_first():
+    out = jsearch.location_fields([{f"city_{i}": "v" for i in range(50)}])
+    assert len(out) == 30
+    assert set(out) == {f"city_{i}" for i in range(30)}
+
+
+@pytest.mark.parametrize("value, expected", [
+    (None, False), ("", False), ("  ", False), ([], False), ({}, False), (0, True), (False, True), ("x", True),
+])
+def test_location_fields_empty_meanings(value, expected):
+    assert jsearch.location_fields([{"job_city": value}]) == {"job_city": expected}
+
+
+@pytest.mark.parametrize("jobs", [[], ["text", 3, None, ["job_city"]], [{"job_title": "Dev", "employer_name": "Acme"}]])
+def test_location_fields_without_a_job_dict_or_a_location_like_field_is_empty(jobs):
+    assert jsearch.location_fields(jobs) == {}
+
+
+def test_location_fields_skip_non_dict_jobs_but_read_the_others():
+    assert jsearch.location_fields([None, "x", {"job_city": "v"}]) == {"job_city": True}
+
+
+def test_location_fields_do_not_change_the_jobs():
+    jobs = [{"Job_City": "v", "employer": {"city": "v"}, "job_cities": ["v"]}]
+    before = repr(jobs)
+    jsearch.location_fields(jobs)
+    assert repr(jobs) == before
+
+
+def test_results_location_fields_default_to_an_empty_dict_and_are_not_shared():
+    a, b = jsearch.Results(), jsearch.Results()
+    assert a.location_fields == {} and jsearch.Results([1, 2]).location_fields == {}
+    a.location_fields["job_city"] = True
+    assert b.location_fields == {}
+
+
+@pytest.mark.parametrize("shape", ["list", "nested"])
+def test_jsearch_fetch_sets_location_fields_on_both_response_shapes(monkeypatch, shape):
+    jobs = [{"job_id": "1", "job_title": "Dev", "employer_name": "Acme", "job_state": ""},
+            {"job_id": "2", "job_title": "Dev 2", "employer_name": "Acme", "job_state": LF_SENTINEL}]
+    data = jobs if shape == "list" else {"jobs": jobs, "cursor": "x"}
+    monkeypatch.setattr(jsearch, "fetch_json", lambda *a, **k: {"data": data})
+    out = jsearch.fetch(Q, "p", {"RAPIDAPI_KEY": "k"})
+    assert out.location_fields == {"job_state": True}
+
+
+def test_jsearch_fetch_location_fields_come_from_the_endpoint_that_answered(monkeypatch):
+    def fake(source, url, params=None, **k):
+        if url.endswith("/search-v2"):
+            raise SourceError("jsearch", "server", 500)
+        return {"data": [{"job_id": "1", "job_title": "Dev", "employer_name": "Acme", "job_state": "v"}]}
+    monkeypatch.setattr(jsearch, "fetch_json", fake)
+    out = jsearch.fetch(Q, "p", {"RAPIDAPI_KEY": "k"})
+    assert out.endpoint == "/search" and out.location_fields == {"job_state": True}
+
+
+def test_jsearch_fetch_with_no_jobs_has_empty_location_fields(monkeypatch):
+    monkeypatch.setattr(jsearch, "fetch_json", lambda *a, **k: {"data": []})
+    assert jsearch.fetch(Q, "p", {"RAPIDAPI_KEY": "k"}).location_fields == {}

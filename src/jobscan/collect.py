@@ -222,7 +222,8 @@ def main(argv=None) -> int:
             countries = getattr(results, "countries", {})
             for cand in results:
                 log.note(entry, cand, consider(cand, blacklist), countries.get(cand.candidate_key, ""))
-            log.finish(entry, HEALTH_OK, endpoint=getattr(results, "endpoint", ""))
+            log.finish(entry, HEALTH_OK, endpoint=getattr(results, "endpoint", ""),
+                       location_fields=getattr(results, "location_fields", None))
 
     # Jobs the owner clipped from pages they saved (jobscan.clip): same filters as any source.
     known = {p["id"] for p in cfg["profiles"]}
