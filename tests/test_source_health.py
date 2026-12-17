@@ -226,8 +226,9 @@ def test_an_unreviewed_source_with_a_query_is_not_run_and_its_reason_reaches_the
     assert "workingnomads: terms not reviewed (ADR-080)" in " ".join(payload["errors"])
 
 
-def test_the_not_configured_status_is_shown_as_is_in_the_report_and_the_email():
+def test_the_not_configured_token_is_shown_as_words_in_the_report_and_the_email():
     health = {"adzuna": "not-configured", "remotive": "ok"}
-    assert report.health_text(health) == "Sources: adzuna not-configured · remotive ok"
-    assert "adzuna not-configured" in report.render_markdown("2026-12-11", [], [], [], health)
-    assert "adzuna not-configured" in report.render_email("2026-12-11", [], [], health=health)
+    assert report.health_text(health) == "Sources: adzuna not configured · remotive ok"
+    for text in (report.render_markdown("2026-12-11", [], [], [], health),
+                 report.render_email("2026-12-11", [], [], health=health)):
+        assert "adzuna not configured" in text and "not-configured" not in text

@@ -121,6 +121,21 @@ def test_remaining_and_stop_reason_are_unchanged_by_never_granted(tmp_path, monk
     assert Budget(data, {"jsearch": 10}, "p").remaining("jsearch") == 0
 
 
+def test_stop_reason_and_never_granted_agree_for_each_of_the_four_cases(tmp_path, monkeypatch):
+    pin(monkeypatch)
+    data = budget_data(tmp_path)
+    absent = Budget(data, {"jsearch": 10}, "a", share={})
+    zero = Budget(data, {"jsearch": 10}, "a", share={"jsearch": 0})
+    used = Budget(data, {"jsearch": 10}, "a", share={"jsearch": 2})
+    used.spend("jsearch", 2)
+    spend_as_owner(data, "adzuna", 10)
+    spent = Budget(data, {"adzuna": 10}, "a", share={"adzuna": 5})
+    got = [(b.stop_reason(s), b.never_granted(s)) for b, s in
+           ((absent, "jsearch"), (zero, "jsearch"), (used, "jsearch"), (spent, "adzuna"))]
+    assert got == [("budget share 0", "no share set"), ("budget share 0", "share set to 0"),
+                   ("guest budget share used", None), ("monthly budget exhausted", None)]
+
+
 # ---- collect ----------------------------------------------------------------------------------
 
 def test_a_guest_with_no_share_gets_notes_not_errors_and_fetches_nothing(tmp_path, monkeypatch, capsys, fakes):
@@ -239,7 +254,7 @@ def test_the_run_summary_counts_no_error_for_notes_and_prints_them_once(tmp_path
     assert summary.count(NOTE_NO_SHARE) == 1
     line = next(l for l in summary.splitlines() if NOTE_NO_SHARE in l)
     assert "source errors" not in line
-    assert "adzuna not-configured" in summary
+    assert "adzuna not configured" in summary and "not-configured" not in summary
 
 
 def test_the_run_summary_survives_a_payload_without_notes(tmp_path, capsys):
@@ -254,7 +269,7 @@ def test_markdown_lists_notes_once_in_their_own_section_and_not_in_run_notes():
     md = report.render_markdown("2026-12-11", [], [], ["jsearch: monthly budget exhausted, skipped"], health,
                                 notes=[f"[a] {NOTE_NO_SHARE}"])
     assert "## Not configured" in md and md.count(NOTE_NO_SHARE) == 1
-    assert "adzuna not-configured" in md
+    assert "adzuna not configured" in md and "not-configured" not in md
     sections = {s.split("\n", 1)[0]: s for s in md.split("\n## ")}   # first piece starts with "## " minus the split
     run_notes = next(s for h, s in sections.items() if h.endswith("Run notes"))
     not_configured = next(s for h, s in sections.items() if h.endswith("Not configured"))
@@ -268,6 +283,19 @@ def test_markdown_without_notes_is_unchanged():
     assert report.render_markdown(*args) == report.render_markdown(*args, notes=[])
     assert "## Not configured" not in report.render_markdown(*args)
     assert "## Run notes" in report.render_markdown(*args)
+
+
+def test_email_lists_notes_apart_from_errors_and_shows_health_as_words():
+    health = {"adzuna": "not-configured", "arbeitnow": "ok"}
+    body = report.render_email("2026-12-11", [], [], health=health, notes=[f"[a] {NOTE_NO_SHARE}"])
+    assert body.count(NOTE_NO_SHARE) == 1 and "<li>" in body
+    assert "adzuna not configured" in body and "not-configured" not in body
+    assert "<li>" not in report.render_email("2026-12-11", [], [], health=health)
+
+
+def test_each_profiles_email_shows_only_its_own_notes():
+    assert report._own_notes(["[a] adzuna: x", "[b] jsearch: y", "plain note"], "a") == ["[a] adzuna: x", "plain note"]
+    assert report._own_notes(["[a] adzuna: x"], "b") == []
 
 
 def test_notes_alone_do_not_create_a_run_notes_section():

@@ -354,7 +354,7 @@ def test_prepare_records_the_funnel_and_finish_shows_it_in_summary_report_and_em
     assert "3 already seen" in funnel and "1 blacklisted" in funnel and "1 scored but not surfaced" in funnel
     reasons = next(l for l in summary.splitlines() if "by reason" in l)
     assert "reject_title 1" in reasons and "languages" not in reasons
-    assert "adzuna not-configured" in summary                                         # the sources line shows it
+    assert "adzuna not configured" in summary                                        # the sources line shows it
     assert "No email to send" in out                                                  # the funnel sends nothing
 
     (report_file,) = list(data.glob("profiles/p/reports/2026-10-05.md"))

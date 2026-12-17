@@ -61,7 +61,8 @@ def health_text(health: dict | None) -> str:
     """One line per run: each source's status (collect's ``source_health``). Empty when there is none."""
     if not health:
         return ""
-    return "Sources: " + " · ".join(f"{name} {status}" for name, status in sorted(health.items()))
+    return "Sources: " + " · ".join(f"{name} {status.replace('-', ' ')}"  # token "not-configured" shows as words
+                                    for name, status in sorted(health.items()))
 
 
 _SOURCE_NAME = re.compile(r"^[a-z0-9_-]{1,40}$")
@@ -137,6 +138,11 @@ def render_markdown(day: str, matches: list, pending: list, errors: list,
     return "\n".join(lines)
 
 
+def _own_notes(notes: list, pid: str) -> list:
+    """One profile's email shows its own "[id] ..." notes and any without a prefix, never another profile's."""
+    return [n for n in notes if n.startswith(f"[{pid}] ") or not n.startswith("[")]
+
+
 def _card(row: dict) -> str:
     e = html.escape
     url = row["url"] if is_http_url(row.get("url", "")) else ""
@@ -159,7 +165,8 @@ def _card(row: dict) -> str:
 
 
 def render_email(day: str, matches: list, pending: list, extra_html: str = "", urgent_html: str = "",
-                 repo: str = feedback.DEFAULT_REPO, health: dict | None = None, funnel: str = "") -> str:
+                 repo: str = feedback.DEFAULT_REPO, health: dict | None = None, funnel: str = "",
+                 notes: list | None = None) -> str:
     """``urgent_html`` (applications to do by hand) goes first: it is the part that needs you today.
     ``health`` (per-source status) is shown under the counts, so a silent empty source is seen.
     ``funnel`` (what each stage removed) is escaped as a whole and sits in the footer, empty scan included."""
@@ -170,6 +177,9 @@ def render_email(day: str, matches: list, pending: list, extra_html: str = "", u
     if health_text(health):
         body.append(f'<p style="color:#666;margin:-8px 0 16px;font-size:13px">'
                     f'{html.escape(health_text(health))}</p>')
+    if notes:  # configuration, not failures: one short line per source and profile
+        body.append('<ul style="color:#666;margin:-8px 0 16px;padding-left:18px;font-size:13px">'
+                    + "".join(f"<li>{html.escape(n)}</li>" for n in notes) + "</ul>")
     if urgent_html:
         body.append(urgent_html)
     body += [_card(m) for m in matches] or ['<p>No confirmed matches today.</p>']
@@ -206,7 +216,8 @@ def build_deliveries(day: str, cfg: dict, candidates: dict, decisions: list,
         by_hand = count_failures(queue, pid) if queue else 0
         body = out_dir / f"email-{pid}.html"
         body.write_text(render_email(day, matches, pending, apps, urgent, repo,
-                                     candidates.get("source_health"), funnel_text(candidates, decisions, [profile])),
+                                     candidates.get("source_health"), funnel_text(candidates, decisions, [profile]),
+                                     _own_notes(candidates.get("notes") or [], pid)),
                         encoding="utf-8")
         deliveries.append({
             "profile": pid,
