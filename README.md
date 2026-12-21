@@ -247,25 +247,34 @@ python -m jobscan.applylog reconcile --data . --profile rui --file applied.csv  
 
 Keys for Adzuna and JSearch: where they come from, and exactly how they are set in
 the Claude environment, are in `docs/API-KEYS.md`. Check them with
-`python -m jobscan.doctor --data ../career-data`.
+`python -m jobscan.doctor --data ../career-data` (it probes Remotive, Adzuna and JSearch, and prints `DISABLED` for
+Working Nomads while its terms are unreviewed).
 
-Sources are registry entries declared in `career-data/config.yaml → sources`,
-each with an `access_method` (`public_api`, `keyed_api`, `feed`, `ats_board`,
-`email_alert`, `manual_channel`; there is no `scrape`). See
-`docs/ARCHITECTURE.md` §2b and ADR-008.
+A source runs when its adapter is in `REGISTRY` (code), a profile's queries name it, and, if it has a manifest,
+`terms_reviewed` is set. `career-data/config.yaml → sources` lists each source's `access_method` and `status` (and
+`auth: proxy` for JSearch). Each `access_method` is one of `public_api`, `keyed_api`, `feed`, `ats_board`,
+`email_alert`, `manual_channel`, `clip` or `owner_browser`; there is no `scrape`. See `docs/ARCHITECTURE.md` §2b (the one
+table with key, `terms_reviewed` and probe per source) and ADR-008. A missing key is a reported error and spends no
+budget (ADR-086); a source with no budget share is `not configured` (ADR-104, ADR-107); one that returns nothing
+is `empty-unexpectedly`.
+
+State vocabulary, the same in every doc: implemented · adapter built (terms pending) · pending sample · planned ·
+registered (not implemented) · denylisted (none today).
 
 | Source | Method | Key | State |
 |---|---|---|---|
 | Remotive | public_api | no | implemented |
-| Working Nomads | public_api | no | adapter built, **terms not reviewed: not run** (ADR-080) |
-| Jobgether | public_api | no | pending: waits for a sample response and terms (ADR-080, ADR-081) |
 | Arbeitnow | public_api | no | implemented |
 | Adzuna | keyed_api | yes | implemented (free developer tier) |
-| JSearch (RapidAPI) | keyed_api | yes | implemented (monthly quota, budget-tracked) |
-| Greenhouse, Lever, Ashby | ats_board | no | planned (P2) |
+| JSearch (RapidAPI) | keyed_api | yes | implemented (monthly quota, budget-tracked; carries the Portugal query, ADR-096) |
+| Working Nomads | public_api (feed `https://www.workingnomads.com/api/exposed_jobs/`; listing page `https://www.workingnomads.com/jobs` is not read by code) | no | adapter built (terms pending): **terms not reviewed, not run** (ADR-080). Next: owner reviews the terms, then enables |
+| ReliefWeb | public_api (ReliefWeb API; the listing page `https://reliefweb.int/jobs` is not scraped) | a pre-approved `appname` on every request (API docs, read 2026-12-21; request one at `https://apidoc.reliefweb.int/#appname`); a call without one answered HTTP 403 | planned; terms read by Claude on 2026-12-21 but not reviewed by the owner (ADR-114). NGO and humanitarian jobs: the Java/Angular prefilter would drop most, so it needs its own rules |
+| Jobgether | public_api | no (not verified) | pending sample: waits for a sample response and terms (ADR-080, ADR-081) |
+| Greenhouse, Lever, Ashby | ats_board | no | planned (P2); the apply-side form adapters exist separately |
 | Hacker News "Who is hiring" | public_api | no | planned (P2) |
-| LinkedIn, Indeed, Glassdoor | email_alert; `owner_browser` allowed by ADR-017 | no | registered, not implemented (JSearch already carries listings from these boards) |
-| Braintrust | email_alert / manual | no | registered; verify access |
+| LinkedIn, Indeed, Glassdoor | email_alert; `owner_browser` allowed by ADR-017 | no | registered (not implemented); JSearch already carries listings from these boards |
+| Braintrust, Arc, SmartRecruiters | manual_channel | no | registered (not implemented) |
+| Malt, Toptal, Shakers, Turing | manual_channel | no | registered (not implemented): checklist in the report |
 
 Closed platforms are listed so the registry is complete. ADR-017 allows direct access to
 them only as `owner_browser`: on the owner's machine, opt-in per source, stopping at the
