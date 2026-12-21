@@ -7,7 +7,10 @@ No key ever lives in a repo, a file or a chat. Two job sources need one:
 | Adzuna | `ADZUNA_APP_ID`, `ADZUNA_APP_KEY` | Adzuna developer portal | environment variables (the key goes in the request URL) |
 | JSearch (RapidAPI) | the `X-RapidAPI-Key` header | RapidAPI | an **API credential** that the environment adds to the request (the code never sees the key) |
 
-Remotive and Arbeitnow are public and need nothing.
+Remotive and Arbeitnow are public and need nothing. So does Working Nomads (adapter built, terms pending: not run).
+ReliefWeb is planned. Its API needs a pre-approved application name (`appname`) on every request, requested at
+`https://apidoc.reliefweb.int/#appname` and approved by ReliefWeb by email (API docs, read 2026-12-21). That is an
+owner action; no `appname` has been requested and nothing is stored for it.
 
 Why two mechanisms: JSearch authenticates with a header, so it can use the environment's
 credential proxy, which keeps the key out of the routine's shell (ADR-007, ADR-015).
@@ -90,8 +93,9 @@ In a session of the `career-scan` environment started after saving:
 cd career-ai && python -m jobscan.doctor --data ../career-data
 ```
 
-It makes one real request per source (one request of each monthly quota), prints only
-statuses, never a key, and exits 1 if anything fails:
+It makes one real request per probed source (Adzuna and JSearch each spend one request of their monthly quota; Remotive is
+public), prints only statuses, never a key, and exits 1 if anything fails. Working Nomads is not probed while its
+terms are unreviewed: it prints `workingnomads DISABLED: terms not reviewed (ADR-080): not run`. The two keyed lines:
 
 ```
 adzuna   OK, HTTP 200, 1 result(s) returned
@@ -109,11 +113,12 @@ Last verified working (2026-10-06, fresh `career-scan` session): `api.adzuna.com
 | `HTTP 429` | Monthly quota or rate limit reached. |
 | `cannot reach the host` | The host is not under Network access → Allowed domains (for Adzuna, a 403 tunnel error means `api.adzuna.com` is still missing). A *timeout* instead (seen on JSearch `/search-v2`, which can take 10 s or more) is slowness, not a missing domain: run the check again. |
 
-During a scan the same problems show up as `jsearch: ConnectionError` or
-`adzuna: ConnectionError` in the run's errors, and spend no budget. The weekly queries (the
-only ones that use these two sources) run on `weekly_day` (Monday) **in the profile's timezone**
+During a scan the same problems show up in the run's errors with their cause (ADR-086): `jsearch: HTTP 401 auth (...)`,
+a quota or `network` kind, or `missing-key` naming the variable that is not set. None of them spends budget, and a missing
+key is `failed`, not an empty result. A source with no budget share is reported once as `not configured` (ADR-104, ADR-107).
+A profile's `weekly_queries` run on `weekly_day` (Monday) **in the profile's timezone**
 (`timezone` in `profile.yaml`, else `timezone` in `config.yaml`, else `Asia/Bangkok`; ADR-084), not the
-container's UTC. Every collect prints `weekly queries: running N` or `weekly queries: skipped (today is
+container's UTC; which sources sit in `daily_queries` and which in `weekly_queries` is each profile's choice. Every collect prints `weekly queries: running N` or `weekly queries: skipped (today is
 Tue, weekly_day=Mon)`, and the RUN SUMMARY lists `sources run`, so a missing Adzuna or JSearch is visible.
 
 **Owner only: `--force-weekly`.** `python -m jobscan.collect --force-weekly` (or
