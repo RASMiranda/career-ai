@@ -49,7 +49,7 @@ the only way to reach a closed platform directly, see below and ADR-017):
 
 | `access_method` | Meaning | Examples |
 |---|---|---|
-| `public_api` | Open JSON API, no key (a registered application name may be needed: ReliefWeb, to verify) | Remotive, Arbeitnow, Working Nomads, ReliefWeb, Jobgether, Hacker News "Who is hiring" (Algolia) |
+| `public_api` | Open JSON API, no key (ReliefWeb needs a pre-approved `appname`) | Remotive, Arbeitnow, Working Nomads, ReliefWeb, Jobgether, Hacker News "Who is hiring" (Algolia) |
 | `keyed_api` | Official API with a key and quota | Adzuna, JSearch (RapidAPI) |
 | `feed` | RSS/Atom | We Work Remotely and similar |
 | `ats_board` | Per-company public job board of an applicant-tracking system; you configure *which companies*, it does not search the market | Greenhouse, Lever, Ashby (Workable, Recruitee: same shape, to verify; SmartRecruiters' public Posting API answered HTTP 200 for one company on 2026-11-12, terms not reviewed, no adapter) |
@@ -99,7 +99,7 @@ and terms, no adapter) · **planned** (decided, no adapter) · **registered (not
 | adzuna | keyed_api | `ADZUNA_APP_ID`, `ADZUNA_APP_KEY` (environment) | no manifest | yes | implemented |
 | jsearch | keyed_api | `X-RapidAPI-Key` added by the credential proxy (`auth: proxy`) | no manifest | yes | implemented; carries the Portugal query (ADR-096) |
 | workingnomads | public_api; listing `https://www.workingnomads.com/jobs`, feed `https://www.workingnomads.com/api/exposed_jobs/` | none | unset (manifest) | prints `DISABLED` while unset | adapter built (terms pending) |
-| reliefweb | public_api (ReliefWeb API); listing `https://reliefweb.int/jobs` is not scraped (ADR-008) | check: the API may require a registered `appname`; verify in the current API docs, do not assume | not reviewed | none | planned |
+| reliefweb | public_api (ReliefWeb API, `https://api.reliefweb.int/v2/`); listing `https://reliefweb.int/jobs` is not scraped (ADR-008) | a pre-approved `appname` on every request (API docs, read 2026-12-21; request one at `https://apidoc.reliefweb.int/#appname`); a call without one answered HTTP 403 | not reviewed | none | planned |
 | jobgether | public_api | none expected, not verified | not reviewed | none | pending sample (ADR-080 d, ADR-081) |
 | greenhouse, lever, ashby | ats_board | none | not reviewed | none | planned (P2 step 3b); apply-side form adapters exist separately |
 | hn_hiring | public_api | none | not reviewed | none | planned (P2 step 3b) |

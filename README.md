@@ -268,7 +268,7 @@ registered (not implemented) · denylisted (none today).
 | Adzuna | keyed_api | yes | implemented (free developer tier) |
 | JSearch (RapidAPI) | keyed_api | yes | implemented (monthly quota, budget-tracked; carries the Portugal query, ADR-096) |
 | Working Nomads | public_api (feed `https://www.workingnomads.com/api/exposed_jobs/`; listing page `https://www.workingnomads.com/jobs` is not read by code) | no | adapter built (terms pending): **terms not reviewed, not run** (ADR-080). Next: owner reviews the terms, then enables |
-| ReliefWeb | public_api (ReliefWeb API; the listing page `https://reliefweb.int/jobs` is not scraped) | check: the API may require a registered `appname`; verify in the current API docs, do not assume | planned; terms not reviewed (ADR-114). NGO and humanitarian jobs: the Java/Angular prefilter would drop most, so it needs its own rules |
+| ReliefWeb | public_api (ReliefWeb API; the listing page `https://reliefweb.int/jobs` is not scraped) | a pre-approved `appname` on every request (API docs, read 2026-12-21; request one at `https://apidoc.reliefweb.int/#appname`); a call without one answered HTTP 403 | planned; terms read by Claude on 2026-12-21 but not reviewed by the owner (ADR-114). NGO and humanitarian jobs: the Java/Angular prefilter would drop most, so it needs its own rules |
 | Jobgether | public_api | no (not verified) | pending sample: waits for a sample response and terms (ADR-080, ADR-081) |
 | Greenhouse, Lever, Ashby | ats_board | no | planned (P2); the apply-side form adapters exist separately |
 | Hacker News "Who is hiring" | public_api | no | planned (P2) |

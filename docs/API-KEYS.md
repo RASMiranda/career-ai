@@ -8,8 +8,9 @@ No key ever lives in a repo, a file or a chat. Two job sources need one:
 | JSearch (RapidAPI) | the `X-RapidAPI-Key` header | RapidAPI | an **API credential** that the environment adds to the request (the code never sees the key) |
 
 Remotive and Arbeitnow are public and need nothing. So does Working Nomads (adapter built, terms pending: not run).
-ReliefWeb is planned: whether its API needs a registered application name is not verified, so check its current API
-docs before building the adapter; no key is stored for it.
+ReliefWeb is planned. Its API needs a pre-approved application name (`appname`) on every request, requested at
+`https://apidoc.reliefweb.int/#appname` and approved by ReliefWeb by email (API docs, read 2026-12-21). That is an
+owner action; no `appname` has been requested and nothing is stored for it.
 
 Why two mechanisms: JSearch authenticates with a header, so it can use the environment's
 credential proxy, which keeps the key out of the routine's shell (ADR-007, ADR-015).

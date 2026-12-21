@@ -78,7 +78,10 @@ Complexity: S, depends on: the owner's terms review (external). State: adapter b
   `src/jobscan/sources/__init__.py`, checks a recorded response against `tests/fixtures/workingnomads/`,
   adds `www.workingnomads.com` to the routine's allowed domains, and names `workingnomads` in a profile's
   queries. Until then `collect` reports it `not-run` and `doctor` prints `DISABLED`.
-- This PR sets no `terms_reviewed` flag, and the terms were not read (egress refused, see ADR-114).
+- Read by Claude on 2026-12-21, not a review: the terms are at `https://www.workingnomads.com/terms-and-conditions`.
+  They do not mention the feed or an API. They bar reselling or commercially exploiting the Service and using it to
+  build a competitive product. The site's own menu links "API" to the feed. The owner decides whether personal
+  scoring and the email digest fit. This PR sets no `terms_reviewed` flag.
 
 ### A4 · Apply: wire the executor to the answer bank (ADR-043 to ADR-046)
 Complexity: M, depends on: nothing open (`jobscan.bank` is built).
@@ -97,8 +100,11 @@ Complexity: M per site, depends on: a recorded Applied page per site (owner, `CA
 ### A7 · ReliefWeb source (planned)
 Complexity: M, depends on: the owner's terms review and the API access rules (external); uses the ADR-080 manifest gate, not P2.
 State: planned. Page: `https://reliefweb.int/jobs`. Method: `public_api` (the ReliefWeb API). Do not scrape the listing page (ADR-008).
-- Key: check: the API may require a registered `appname`; verify in the current API docs, do not assume.
-- Terms: not reviewed (egress refused on 2026-12-21, so the API terms were not read); `terms_reviewed` stays unset.
+- Key: a pre-approved `appname` on every request (API docs, read 2026-12-21). Owner action: request one at `https://apidoc.reliefweb.int/#appname`; ReliefWeb replies by email.
+- Terms: read by Claude on 2026-12-21, not a review. The API docs say use is governed by the ReliefWeb Terms &
+  Conditions (`https://reliefweb.int/terms-conditions`), which allow download and copy for personal, non-commercial
+  use, with no resale, redistribution, compilation or derivative works, and say materials may belong to their
+  original sources. The owner decides whether a personal digest fits. `terms_reviewed` stays unset.
 - Fit: humanitarian and NGO jobs, relevant to the owner's search outside pure software. The Java/Angular
   prefilter will drop most of it. `prefilter` is per profile, not per source, so this needs its own title and
   skill rules (design choice to make with the owner: a separate profile, or a per-source rule set).
