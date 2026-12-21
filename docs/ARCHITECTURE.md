@@ -23,7 +23,7 @@ is **data**, everything behaviour-specific sits behind an **interface**.
 
 | Seam | Today | Product |
 |---|---|---|
-| `Source` | `REGISTRY` in `sources/` (name → fetch function); queries and params in `config.yaml` | plugin registry; each plugin ships a manifest (access method, terms status, rate limit, params JSON-schema); the portal renders the settings form from the schema, so a new source needs no UI work |
+| `Source` | `REGISTRY` in `sources/` (name → fetch function) and `MANIFESTS` beside it; each profile's queries in `profile.yaml` (`daily_queries`, `weekly_queries`); the source list, `access_method`, `status` and `auth` in `config.yaml → sources` | plugin registry; each plugin ships a manifest (access method, terms status, rate limit, params JSON-schema); the portal renders the settings form from the schema, so a new source needs no UI work |
 | `Evaluator` | Claude inside the routine | API worker: small model for triage, larger for borderline; cached criteria prompt; hard token cap per run |
 | `Notifier` | Gmail connector | email, Telegram, Slack per user |
 | `Store` | files in the private repo | Postgres, `user_id` on every row, row-level security |
@@ -37,15 +37,19 @@ knows about Stripe, only about entitlements.
 
 ## 2b. Source registry (sources are configuration, not code paths)
 
-Every job source is a registry entry. Enabling, disabling or adding one is a
-config change; a new *kind* of source is a plugin.
+Every job source is a registry entry. What actually decides whether a source runs today (verified in
+`collect.py` and `sources/__init__.py`, 2026-12-21): the adapter is in `REGISTRY` (code); a profile's
+`daily_queries` or `weekly_queries` names it; if it has a manifest, `terms_reviewed` is set (else `not-run`,
+ADR-080); a keyed source also needs a key and a budget share. `config.yaml → sources` records each source's
+`access_method`, `status` and, for JSearch, `auth: proxy`; `collect` reads only `auth` from it, so `status` there is
+documentation, and `workingnomads` and `jobgether` have no entry in it yet. A new *kind* of source is a plugin.
 
 **Access methods** (the only allowed values; there is deliberately no `scrape`; `owner_browser` is
 the only way to reach a closed platform directly, see below and ADR-017):
 
 | `access_method` | Meaning | Examples |
 |---|---|---|
-| `public_api` | Open JSON API, no key | Remotive, Arbeitnow, Hacker News "Who is hiring" (Algolia) |
+| `public_api` | Open JSON API, no key (a registered application name may be needed: ReliefWeb, to verify) | Remotive, Arbeitnow, Working Nomads, ReliefWeb, Jobgether, Hacker News "Who is hiring" (Algolia) |
 | `keyed_api` | Official API with a key and quota | Adzuna, JSearch (RapidAPI) |
 | `feed` | RSS/Atom | We Work Remotely and similar |
 | `ats_board` | Per-company public job board of an applicant-tracking system; you configure *which companies*, it does not search the market | Greenhouse, Lever, Ashby (Workable, Recruitee: same shape, to verify; SmartRecruiters' public Posting API answered HTTP 200 for one company on 2026-11-12, terms not reviewed, no adapter) |
@@ -57,12 +61,14 @@ the only way to reach a closed platform directly, see below and ADR-017):
 **Manifest** every plugin declares: `id`, `access_method`, `terms_reviewed`
 (date + link), `rate_limit`, `redistribution_allowed` (matters for the paid
 product: aggregator terms often restrict storing or reselling results), `params`
-(JSON-schema). The registry refuses a plugin missing any field. All sources emit
-the one normalised `Candidate`; blacklist and dedupe run after normalisation.
+(JSON-schema). Today `MANIFESTS` holds remotive and workingnomads only; `manifest_gaps` lists a missing field
+but nothing in `collect` rejects one, and arbeitnow, adzuna and jsearch have no manifest, so the terms gate does
+not cover them (ADR-080, ADR-104). A registry that refuses a plugin missing a field, or a denylisted domain, is
+P2 step 3b. All sources emit the one normalised `Candidate`; blacklist and dedupe run after normalisation.
 
 **Closed platforms** (LinkedIn, Indeed, Glassdoor, Braintrust) are registered
 now so the source list is complete, with `email_alert` or `manual_channel` as the
-provisional method. ADR-017 supersedes the "not approved" of ADR-008: direct access
+provisional method (`config.yaml` has Braintrust as `manual_channel`). ADR-017 supersedes the "not approved" of ADR-008: direct access
 is allowed as `owner_browser` under these conditions, all of them: opt-in per source
 with `terms_reviewed`; owner's machine only; visible by default; capped by
 `rate_limit`; first block signal (CAPTCHA, login wall, "unusual activity", 403/429)
@@ -70,33 +76,43 @@ ends the source for that day as `SourceHealth: failed`; no spoofing, proxy rotat
 CAPTCHA solving; adapters tested against recorded pages. None is written yet.
 
 **SourceHealth** (per source, per run): `ok | degraded | empty-unexpectedly |
-failed`. The Notifier alerts on any change. A source that silently returns zero
+failed`. A source that silently returns zero
 results is worse than one that errors, because it quietly breaks "fewer, better".
-Today `collect` records per-source errors in `candidates.json`; the status model
-is P2 work.
+Implemented in `collect` (ADR-080, ADR-104): `ok`, `empty-unexpectedly`, `failed`, `not-run` and
+`not-configured`, written to `candidates.json` and shown in the RUN SUMMARY, the report and the email. A missing
+key is `failed` with kind `missing-key` and spends no budget (ADR-086); a source with no budget share is
+`not-configured` (ADR-107). A Notifier alert on a *change* between runs is not verified in code: check
+`report.py` before relying on it.
 
-**Status as of 2026-10-02**
+**Source state, as of 2026-12-21** (replaces the dated tables of 2026-10-02 and 2026-11-26; ADR-114)
 
-| Source | Method | State |
-|---|---|---|
-| remotive, arbeitnow, adzuna, jsearch | public_api / keyed_api | implemented, in use |
-| greenhouse, lever, ashby | ats_board | planned (P2); public endpoints answered HTTP 200 on 2026-10-02, terms not reviewed |
-| hn_hiring | public_api | planned (P2); endpoint answered HTTP 200 on 2026-10-02, terms not reviewed |
-| linkedin, indeed, glassdoor | email_alert | registered, not implemented; alert ingestion waits on the routine-exposure review (ADR-007) |
-| braintrust | email_alert / manual_channel | registered; verify whether any API or alert email exists |
-| arc | manual_channel | registered; owner-run browser session, no adapter (ADR-047) |
-| smartrecruiters | manual_channel | registered; owner-run browser session, no adapter (ADR-050) |
-| malt, toptal, shakers, turing | manual_channel | listed in `config.yaml → manual_channels` |
+One vocabulary for every doc: **implemented** (adapter runs in the scan) · **adapter built (terms pending)** (code and
+tests exist, `terms_reviewed` unset, `collect` refuses it) · **pending sample** (waits for the owner's sample response
+and terms, no adapter) · **planned** (decided, no adapter) · **registered (not implemented)** (named in
+`config.yaml`, reached by alert email, manual channel or the owner's own browser, no adapter) · **denylisted**
+(refused by the registry; none today, the denylist is P2 step 3b).
 
-**Status as of 2026-11-26** (ADR-080, ADR-081)
+| Source | access_method | Key | terms_reviewed | `doctor` probe | State |
+|---|---|---|---|---|---|
+| remotive | public_api | none | 2026-11-26 (manifest) | yes | implemented |
+| arbeitnow | public_api | none | no manifest | none | implemented |
+| adzuna | keyed_api | `ADZUNA_APP_ID`, `ADZUNA_APP_KEY` (environment) | no manifest | yes | implemented |
+| jsearch | keyed_api | `X-RapidAPI-Key` added by the credential proxy (`auth: proxy`) | no manifest | yes | implemented; carries the Portugal query (ADR-096) |
+| workingnomads | public_api; listing `https://www.workingnomads.com/jobs`, feed `https://www.workingnomads.com/api/exposed_jobs/` | none | unset (manifest) | prints `DISABLED` while unset | adapter built (terms pending) |
+| reliefweb | public_api (ReliefWeb API); listing `https://reliefweb.int/jobs` is not scraped (ADR-008) | check: the API may require a registered `appname`; verify in the current API docs, do not assume | not reviewed | none | planned |
+| jobgether | public_api | none expected, not verified | not reviewed | none | pending sample (ADR-080 d, ADR-081) |
+| greenhouse, lever, ashby | ats_board | none | not reviewed | none | planned (P2 step 3b); apply-side form adapters exist separately |
+| hn_hiring | public_api | none | not reviewed | none | planned (P2 step 3b) |
+| linkedin, indeed, glassdoor | email_alert | none | n/a | none | registered (not implemented); `owner_browser` allowed by ADR-017, not built |
+| braintrust | manual_channel | none | n/a | none | registered (not implemented) |
+| arc | manual_channel | none | n/a | none | registered (not implemented), ADR-047 |
+| smartrecruiters | manual_channel | none | not reviewed (public Posting API answered HTTP 200 for one company, 2026-11-12) | none | registered (not implemented), ADR-050; not listed in `config.yaml → sources`, owner to add |
+| malt, toptal, shakers, turing | manual_channel | none | n/a | none | registered (not implemented), `config.yaml → manual_channels` |
 
-| Source | Method | State |
-|---|---|---|
-| remotive | public_api | implemented, in use; per-skill queries added (java, angular, spring boot); doctor probes it |
-| workingnomads | public_api | adapter built and tested on a hand-trimmed fixture; **not run**: `terms_reviewed` unset, so collect refuses it. Enable only after the terms are read and a recorded response matches |
-| jobgether | public_api | pending: no adapter; waits for a sample response and terms; repost rule in ADR-081 |
-
-SourceHealth is implemented in `collect` (per source: ok, empty-unexpectedly, failed, not-run) and shown in the RUN SUMMARY, the report and the email.
+`clip` is not a registry source: `collect` reads `inbox/clips.json` (ADR-017). The key, manifest and probe columns
+come from `sources/`, `doctor.py` and `config.yaml`; the HTTP 200 observations of 2026-10-02 for the ATS boards and
+Hacker News are old and unreviewed. To verify a row: `python -m jobscan.doctor --data ../career-data` for the probes,
+and read `MANIFESTS` in `src/jobscan/sources/__init__.py` for `terms_reviewed`.
 
 ## 2c. After a match: kit and tracker
 

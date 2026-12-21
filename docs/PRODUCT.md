@@ -47,11 +47,16 @@ matches, and hands you ready-to-act applications. You stay in control."
 
 ## Sources
 Sources are configuration. Each is enabled per profile and declares how it is
-reached. Registered today: Remotive, Arbeitnow, Adzuna, JSearch (in use); Working Nomads (adapter built, not run until its terms are reviewed, ADR-080); Jobgether (pending, ADR-080, ADR-081);
-Greenhouse, Lever, Ashby, Hacker News "Who is hiring" (planned, P2); LinkedIn,
-Indeed, Glassdoor, Braintrust (registered; alert emails or manual channel);
-Malt, Toptal, Shakers, Turing (manual checklist). Direct access to the closed
-platforms is allowed in principle on the owner's own machine under the conditions
+reached. State, in one vocabulary (`ARCHITECTURE.md` §2b has the table with key, terms review and probe per source):
+- **implemented:** Remotive, Arbeitnow, Adzuna, JSearch.
+- **adapter built (terms pending):** Working Nomads (listing `https://www.workingnomads.com/jobs`, feed
+  `https://www.workingnomads.com/api/exposed_jobs/`); not run until the owner reviews its terms (ADR-080).
+- **pending sample:** Jobgether (ADR-080, ADR-081).
+- **planned:** ReliefWeb (the ReliefWeb API; NGO and humanitarian jobs; ADR-114); Greenhouse, Lever, Ashby and Hacker
+  News "Who is hiring" (P2).
+- **registered (not implemented):** LinkedIn, Indeed, Glassdoor (alert emails), Braintrust, Arc, SmartRecruiters, Malt,
+  Toptal, Shakers, Turing (manual channels).
+Direct access to the closed platforms is allowed in principle on the owner's own machine under the conditions
 in ADR-017, and is not built yet; JSearch already carries listings from the same boards.
 
 ## Free vs paid (HYPOTHESIS — validate with real users before building billing)
