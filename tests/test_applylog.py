@@ -734,3 +734,17 @@ def test_reconcile_requisition_strip_does_not_merge_different_roles(log):
     _row(log, site="braintrust", employer="Etsy", role="Software Engineer")
     assert len(applylog.unlogged(log, [{"employer": "Etsy", "role": "Software Engineering Manager - 1129"}])) == 1
     assert len(applylog.unlogged(log, [{"employer": "Etsy", "role": "Software Engineer 2"}])) == 1
+
+
+def test_check_rejects_an_arc_hidden_row_without_its_job_id(tmp_path, capsys):
+    # ADR-115: reconcile matches hidden-employer Arc rows only as arc-hidden-<job_id>.
+    ensure_profile(tmp_path)
+    data = make_data(tmp_path)
+    (data / "profiles" / "p" / "apply").mkdir()
+    log = data / "profiles" / "p" / "apply" / "log.csv"
+    log.write_text(f"{HEADER}\n2026-12-23,arc,arc-hidden,AI Developer,q7u912krzw,SUBMITTED\n", encoding="utf-8")
+    capsys.readouterr()
+    assert run("check", "--log", str(log), "--data", str(data)) == 2
+    assert "must be arc-hidden-<job_id> (ADR-115)" in capsys.readouterr().err
+    log.write_text(f"{HEADER}\n2026-12-23,arc,arc-hidden-q7u912krzw,AI Developer,q7u912krzw,SKIPPED\n", encoding="utf-8")
+    assert run("check", "--log", str(log), "--data", str(data)) == 0

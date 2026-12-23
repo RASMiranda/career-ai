@@ -382,6 +382,12 @@ def check_log(log, data=None, profile: str | None = None):
     for n, line in enumerate(text.splitlines(), start=1):
         if line.startswith(("<<<<<<<", "=======", ">>>>>>>")):
             errors.append(f"{p}:{n}: merge conflict marker")
+    for r in rows:
+        # ADR-115: a hidden-employer Arc row must carry its job ID in the employer label
+        # (arc-hidden-<job_id>), or reconcile cannot match it to the Applied list.
+        if r["site"] == "arc" and _hidden_employer(r["employer"]) and r["employer"] != HIDDEN_PREFIX + r["job_id"]:
+            errors.append(f"{p}: arc row for job {r['job_id']} has employer '{r['employer']}'; "
+                          f"a hidden employer must be {HIDDEN_PREFIX}<job_id> (ADR-115)")
     gaps, warnings, legacy = [], [], 0
     if data is not None:
         root = Path(data)
