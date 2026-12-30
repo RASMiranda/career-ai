@@ -708,6 +708,98 @@ def test_unlogged_matches_an_employer_name_that_is_a_whole_word_prefix(log):
     assert applylog.unlogged(log, entries) == []
 
 
+# ---- reconcile: hidden-employer rows cover one entry each, tag-only extensions (ADR-118, issue #200) ----
+
+def _hidden_rows(log, *roles):
+    for n, role in enumerate(roles, 1):
+        _row(log, site="arc", employer=f"arc-hidden-x{n}", role=role, job_id=f"x{n}")
+
+
+def _gaps(log, *roles):
+    return [e["role"] for e in applylog.unlogged(log, [{"employer": "", "role": r} for r in roles])]
+
+
+def test_one_hidden_row_does_not_cover_a_longer_title_of_another_job(log):
+    _hidden_rows(log, "Senior Developer")
+    assert _gaps(log, "Senior Developer", "Senior Developer (Data Pipelines) - WW - FT") == [
+        "Senior Developer (Data Pipelines) - WW - FT"]
+
+
+def test_a_hidden_entry_with_only_tag_words_added_is_covered(log):
+    _hidden_rows(log, "Senior Developer")
+    assert _gaps(log, "Senior Developer - Fulltime - Worldwide") == []
+
+
+def test_a_hidden_entry_with_role_words_in_a_parenthesis_is_a_gap(log):
+    _hidden_rows(log, "Senior Developer")
+    assert _gaps(log, "Senior Developer (Data Pipelines) - WW - FT") == ["Senior Developer (Data Pipelines) - WW - FT"]
+
+
+def test_a_hidden_entry_is_covered_by_a_row_with_the_longer_title(log):
+    _hidden_rows(log, "Senior Developer - Fulltime")
+    assert _gaps(log, "Senior Developer") == []
+
+
+def test_one_hidden_row_covers_one_of_two_identical_entries(log):
+    _hidden_rows(log, "Senior Developer")
+    assert _gaps(log, "Senior Developer", "Senior Developer") == ["Senior Developer"]
+
+
+def test_exact_pairs_are_made_before_tag_pairs(log):
+    _hidden_rows(log, "Senior Developer", "Senior Developer - Remote - EMEA")
+    assert _gaps(log, "Senior Developer - Remote - EMEA", "Senior Developer") == []
+
+
+def test_an_exact_entry_takes_the_row_before_a_tag_entry_listed_first(log):
+    _hidden_rows(log, "Senior Developer")
+    assert _gaps(log, "Senior Developer - Fulltime", "Senior Developer") == ["Senior Developer - Fulltime"]
+
+
+def test_a_hidden_entry_with_a_trailing_role_word_is_a_gap(log):
+    _hidden_rows(log, "Senior Developer")
+    assert _gaps(log, "Senior Developer Lead") == ["Senior Developer Lead"]
+
+
+def test_a_skipped_hidden_row_or_a_named_row_does_not_cover_a_hidden_entry(log):
+    _row(log, site="arc", employer="arc-hidden-x1", role="Senior Developer", status="SKIPPED")
+    _row(log, site="greenhouse", employer="Example", role="Senior Developer", job_id="2")
+    assert _gaps(log, "Senior Developer", "Senior Developer - Fulltime") == [
+        "Senior Developer", "Senior Developer - Fulltime"]
+
+
+@pytest.mark.parametrize("role", ["", "   ", "- / -", "(m/f/n)"])
+def test_a_hidden_entry_with_an_empty_title_is_a_gap(log, role):
+    _hidden_rows(log, "Senior Developer")
+    assert _gaps(log, role) == [role]
+
+
+def test_an_empty_hidden_row_title_covers_nothing(log):
+    _hidden_rows(log, "", "Senior Developer")
+    assert _gaps(log, "Fulltime", "Remote") == ["Fulltime", "Remote"]
+
+
+@pytest.mark.parametrize("word", sorted(applylog.HIDDEN_TAG_WORDS))
+def test_each_tag_word_alone_extends_a_covered_title(log, word):
+    _hidden_rows(log, "Senior Developer")
+    assert _gaps(log, f"Senior Developer - {word.upper()}") == []
+
+
+def test_an_unknown_extra_word_makes_a_gap(log):
+    _hidden_rows(log, "Senior Developer")
+    assert _gaps(log, "Senior Developer - Fulltime - Pipelines") == ["Senior Developer - Fulltime - Pipelines"]
+
+
+def test_unlogged_keeps_input_order_with_hidden_and_named_entries_mixed(log):
+    _row(log, employer="Example", role="Senior Engineer")
+    _hidden_rows(log, "Senior Developer")
+    entries = [{"employer": "", "role": "Senior Developer - Fulltime"},
+               {"employer": "Other Co", "role": "Tech Lead"},
+               {"employer": "Example", "role": "Senior Engineer"},
+               {"employer": "hidden", "role": "Senior Developer (Data Pipelines)"},
+               {"employer": "arc-hidden", "role": "Staff Developer"}]
+    assert applylog.unlogged(log, entries) == [entries[1], entries[3], entries[4]]
+
+
 def test_unlogged_prefix_match_needs_the_same_role_a_whole_word_and_an_applied_row(log):
     _row(log, employer="OLX Group", role="Software Engineer (SRE focus)")
     _row(log, employer="Apple Bank", role="Teller", status="SKIPPED")
