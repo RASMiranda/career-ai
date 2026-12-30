@@ -153,19 +153,23 @@ def unlogged(path, entries) -> list[dict]:
     ``entries`` are dicts with ``employer`` and ``role``. Matching is ``seen``: employer and
     normalised role on any site, so a reworded title or a repost does not show as a gap. An entry with
     no employer (blank, "hidden", "arc-hidden") is matched on the role alone against APPLIED
-    ``arc-hidden-<id>`` rows. The result is what the run has not logged and may not have submitted itself.
+    ``arc-hidden-<id>`` rows, one row per entry (ADR-118). The result is what the run has not logged and
+    may not have submitted itself.
     """
-    rows = None
+    entries = list(entries)
+    hidden = [i for i, e in enumerate(entries) if _hidden_employer(e.get("employer", ""))]
+    covered = set()
+    if hidden:
+        rows = [r for r in read(path) if r["status"] in APPLIED
+                and str(r["employer"]).lower().startswith(HIDDEN_PREFIX)]
+        done = _covered_by_hidden(rows, [entries[i].get("role", "") for i in hidden])
+        covered = {hidden[n] for n in done}
     out = []
-    for e in entries:
-        if _hidden_employer(e.get("employer", "")):
-            if rows is None:
-                rows = [r for r in read(path) if r["status"] in APPLIED
-                        and str(r["employer"]).lower().startswith(HIDDEN_PREFIX)]
-            if _covered_by_hidden(rows, e.get("role", "")):
-                continue
-        elif seen(path, e.get("employer", ""), e.get("role", "")) or _covered_by_prefix(
-                path, e.get("employer", ""), e.get("role", "")):
+    for i, e in enumerate(entries):
+        if i in covered:
+            continue
+        if i not in hidden and (seen(path, e.get("employer", ""), e.get("role", ""))
+                                or _covered_by_prefix(path, e.get("employer", ""), e.get("role", ""))):
             continue
         out.append(e)
     return out
@@ -202,7 +206,11 @@ def _covered_by_prefix(path, employer: str, role: str) -> bool:
 # Sites that hide the employer (Arc) log rows as ``arc-hidden-<job_id>`` (ADR-062). Their Applied lists
 # show no employer and often a longer title than the log row (extra "- Fulltime - EMEA" tags), so an
 # employer-and-title match can never succeed there. 2 Dec 2026: ``reconcile`` listed all 20 Applied
-# entries as gaps, which told the run nothing.
+# entries as gaps, which told the run nothing. ADR-118: only these words may extend a title, and a row
+# covers one entry; any other extra word is role meaning. The owner changes the list by PR.
+HIDDEN_TAG_WORDS = frozenset(
+    "fulltime full time part ft pt perm contract permanent worldwide ww remote emea apac latam na eu uk us based"
+    .split())
 HIDDEN_PREFIX = "arc-hidden-"
 _HIDDEN_EMPLOYER = re.compile(r"^(?:|hidden|employer hidden|arc[- ]?hidden)$")
 
@@ -212,17 +220,32 @@ def _hidden_employer(employer: str) -> bool:
     return bool(_HIDDEN_EMPLOYER.match(str(employer or "").strip().lower()))
 
 
-def _covered_by_hidden(rows, role: str) -> bool:
-    """A hidden-employer entry is covered when an APPLIED ``arc-hidden-`` row has the same normalised
-    role, or one of the two titles is the other plus trailing words (a longer Applied-list title)."""
-    key = normalise_role(role)
-    if not key:
-        return False
-    for r in rows:
-        k = normalise_role(r["role"])
-        if k and (k == key or k.startswith(key + " ") or key.startswith(k + " ")):
-            return True
-    return False
+def _tag_extension(a: list[str], b: list[str]) -> bool:
+    """True when one word list is the other plus trailing words that are all in ``HIDDEN_TAG_WORDS``."""
+    short, long_ = (a, b) if len(a) <= len(b) else (b, a)
+    return long_[:len(short)] == short and all(w in HIDDEN_TAG_WORDS for w in long_[len(short):])
+
+
+def _covered_by_hidden(rows, roles) -> set[int]:
+    """Indexes of the hidden-employer entry ``roles`` that APPLIED ``arc-hidden-`` ``rows`` cover (ADR-118).
+
+    Each row covers at most one entry. Pass 1 pairs equal normalised titles, pass 2 pairs a title with one
+    that adds only tag words (either one longer), both in input order and taking the first unused row.
+    An empty title never matches, so an uncertain entry stays a gap.
+    """
+    keys = [normalise_role(role).split() for role in roles]
+    pool = [normalise_role(r["role"]).split() for r in rows]
+    free = [i for i, k in enumerate(pool) if k]
+    covered: set[int] = set()
+    for same in (lambda a, b: a == b, _tag_extension):
+        for i, key in enumerate(keys):
+            if i in covered or not key:
+                continue
+            j = next((j for j in free if same(key, pool[j])), None)
+            if j is not None:
+                free.remove(j)
+                covered.add(i)
+    return covered
 
 
 def read_entries(path) -> list[dict]:
