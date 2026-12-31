@@ -987,3 +987,11 @@ Context: the 30-31 Dec Glassdoor run (37 SUBMITTED rows, 28 clicked by the run, 
 Decision: (a) Once an ID field may be filled, the run reads that tab only by a script that returns present or empty. (b) Applied lists are read with a large `max_chars` and the count is matched to the page total. (c) A submit by Rui with no confirmation email takes as `ts` the time the run first saw it on the Applied list, marked `ts=seen` on the state-doc line and in the report. (d) Staged hand-offs count toward the 30-submit cap. (e) Engineering titles outside core-fit are not deferred while the cap allows. (f) On a career-data CONFLICT the run answers the bank figure and flags it. (g) `applylog batch` writes the jsonl lines; the prompt no longer says to append them.
 
 Consequences: (d) can end a run with fewer than 30 sent if hand-offs stay uncleared. The `ts=seen` time is not the click time. Nothing changes in the code, the log schema or the master switch.
+
+## ADR-122 · 2026-12-31 · LinkedIn 30-31 Dec run 2: own-words essays, bundled criminal checks, hand-submit time (prompt and skill only, no code)
+
+Context: the second LinkedIn run of 30-31 Dec (external-apply jobs, 37 submits on Rui's instruction, over the cap of 30). One form asked for essays under a pledge to use only the applicant's own words with no AI. One consent bundled a criminal check with background and credit checks, and the run ticked it under the background-check standing answer (a slip against ADR-120). Submits Rui made himself had no run-observed click time.
+
+Decision: (a) Where a form pledges own words or bans AI, the run drafts nothing for those fields and hands the job off; this is an exception to drafting essays from the bank. (b) A criminal-record or biometric consent inside a bundled text makes the whole consent a HAND-OFF. (c) ADR-121's time rule for Rui's own Submit (confirmation email time, else first seen, marked ts=seen) applies to every site prompt. (d) On external applies a CV prefilled by the employer account is replaced and read back, and HAND-OFF tabs stay open (LinkedIn prompt only).
+
+Consequences: more essay jobs end as HAND-OFF. External applies, going over the submit cap and reading emailed codes from Gmail were asked in chat only; none is standing. Nothing changes in the code, the log schema or the master switch.
