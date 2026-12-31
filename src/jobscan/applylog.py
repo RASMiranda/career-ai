@@ -15,6 +15,7 @@ import csv
 import io
 import json
 import re
+import unicodedata
 import sys
 from datetime import date, datetime, timedelta
 from pathlib import Path
@@ -133,17 +134,30 @@ def normalise_role(role: str) -> str:
     return _PUNCT_RUN.sub(" ", s).strip()
 
 
+def _employer_key(name: str) -> str:
+    """``canon``, except that a name with non-Latin letters keeps them (ADR-120).
+
+    ``canon`` keeps Latin only, so a Thai employer became "" and matched nothing: the duplicate check
+    missed it and ``reconcile`` reported it as a gap on every run.
+    """
+    text = str(name or "")
+    if not any(c.isalpha() and ord(c) > 0x24F for c in text):
+        return canon(text)
+    kept = "".join(c if unicodedata.category(c)[0] in "LMN" else " " for c in text.casefold())
+    return " ".join(kept.split())
+
+
 def seen(path, employer: str, role: str) -> list[dict]:
     """Every APPLIED row on ANY site for this employer and normalised role (ADR-056(a)).
 
     Site and job ID are ignored on purpose: an aggregator that reposts one role under new IDs is
     still one application. SKIPPED and other non-applied rows never match.
     """
-    name, key = canon(employer), normalise_role(role)
+    name, key = _employer_key(employer), normalise_role(role)
     if not name or not key:
         return []
     return [r for r in read(path)
-            if r["status"] in APPLIED and canon(r["employer"]) == name
+            if r["status"] in APPLIED and _employer_key(r["employer"]) == name
             and normalise_role(r["role"]) == key]
 
 
@@ -153,7 +167,7 @@ def unlogged(path, entries) -> list[dict]:
     ``entries`` are dicts with ``employer`` and ``role``. Matching is ``seen``: employer and
     normalised role on any site, so a reworded title or a repost does not show as a gap. An entry with
     no employer (blank, "hidden", "arc-hidden") is matched on the role alone against APPLIED
-    ``arc-hidden-<id>`` rows, one row per entry (ADR-118). The result is what the run has not logged and
+    ``<site>-hidden-<id>`` rows, one row per entry (ADR-118). The result is what the run has not logged and
     may not have submitted itself.
     """
     entries = list(entries)
@@ -161,7 +175,7 @@ def unlogged(path, entries) -> list[dict]:
     covered = set()
     if hidden:
         rows = [r for r in read(path) if r["status"] in APPLIED
-                and str(r["employer"]).lower().startswith(HIDDEN_PREFIX)]
+                and _HIDDEN_ROW.match(str(r["employer"]).lower())]
         done = _covered_by_hidden(rows, [entries[i].get("role", "") for i in hidden])
         covered = {hidden[n] for n in done}
     out = []
@@ -176,12 +190,20 @@ def unlogged(path, entries) -> list[dict]:
 
 
 # A requisition number some boards append to a title ("... REMOTE US ONLY - 1129"); the log row may not hold it.
-_REQ_TAIL = re.compile(r"\s*[-–—]\s*\d{3,6}\s*$")
+_REQ_TAIL = re.compile(r"(?:\s*[-–—]\s*\d{3,6}|\s*\(ID:?\s*\d{3,}\))\s*$", re.I)
+_TRANSIT_TAIL = re.compile(r"\s+[-–—]\s*(?:BTS|MRT)\b[^-–—()]*$", re.I)
+_COMPOUND = re.compile(r"\b(front|back|full) (end|stack)\b")
 
 
 def _reconcile_role_key(role: str) -> str:
-    """``normalise_role`` of a title without a trailing "- <requisition number>" (reconcile only, ADR-098)."""
-    return normalise_role(_REQ_TAIL.sub("", str(role or "").strip()))
+    """``normalise_role`` of a title without board-added tails (reconcile only, ADR-098, ADR-120).
+
+    Dropped: a trailing "- <requisition number>" or "(ID: <number>)", then a trailing Bangkok transit
+    tag ("- BTS <station>", "- MRT <station>"). "front end", "back end" and "full stack" read as one word.
+    """
+    s = _REQ_TAIL.sub("", str(role or "").strip())
+    s = _TRANSIT_TAIL.sub("", s)
+    return _COMPOUND.sub(lambda m: m.group(1) + m.group(2), normalise_role(s))
 
 
 def _covered_by_prefix(path, employer: str, role: str) -> bool:
@@ -191,11 +213,11 @@ def _covered_by_prefix(path, employer: str, role: str) -> bool:
     Reconcile only (ADR-095): two sites show one employer under different names, and a name-only gap is
     noise. ADR-098: a trailing "- <requisition number>" on either title is ignored here too. The duplicate check (``seen``) stays exact, so a looser match never drops a job to apply for.
     """
-    name, key = canon(employer), _reconcile_role_key(role)
+    name, key = _employer_key(employer), _reconcile_role_key(role)
     if not name or not key:
         return False
     for r in read(path):
-        other = canon(r["employer"])
+        other = _employer_key(r["employer"])
         if (r["status"] in APPLIED and other and _reconcile_role_key(r["role"]) == key
                 and (other == name or (other + " ").startswith(name + " ")
                      or (name + " ").startswith(other + " "))):
@@ -212,7 +234,9 @@ HIDDEN_TAG_WORDS = frozenset(
     "fulltime full time part ft pt perm contract permanent worldwide ww remote emea apac latam na eu uk us based"
     .split())
 HIDDEN_PREFIX = "arc-hidden-"
-_HIDDEN_EMPLOYER = re.compile(r"^(?:|hidden|employer hidden|arc[- ]?hidden)$")
+_HIDDEN_ROW = re.compile(r"^[a-z]+-hidden-")
+_HIDDEN_EMPLOYER = re.compile(  # JobsDB shows "Private Advertiser", or its Thai wording (ADR-120)
+    r"^(?:|hidden|employer hidden|arc[- ]?hidden|private advertiser|ผู้ประกอบการไม่เปิดเผยชื่อบริษัท)$")
 
 
 def _hidden_employer(employer: str) -> bool:
