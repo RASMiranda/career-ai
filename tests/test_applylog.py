@@ -840,3 +840,25 @@ def test_check_rejects_an_arc_hidden_row_without_its_job_id(tmp_path, capsys):
     assert "must be arc-hidden-<job_id> (ADR-115)" in capsys.readouterr().err
     log.write_text(f"{HEADER}\n2026-12-23,arc,arc-hidden-q7u912krzw,AI Developer,q7u912krzw,SKIPPED\n", encoding="utf-8")
     assert run("check", "--log", str(log), "--data", str(data)) == 0
+
+
+def test_a_thai_employer_name_matches_itself(log):
+    _row(log, site="jobsdb", employer="บริษัท พีพีพี คลับ จำกัด", role="Court Assistant Manager")
+    assert applylog.seen(log, "บริษัท พีพีพี คลับ จำกัด", "Court Assistant Manager")
+    assert applylog.unlogged(log, [{"employer": "บริษัท พีพีพี คลับ จำกัด", "role": "Court Assistant Manager"}]) == []
+    assert not applylog.seen(log, "บริษัท อื่น จำกัด", "Court Assistant Manager")
+
+
+def test_a_jobsdb_private_advertiser_is_covered_by_a_hidden_row(log):
+    _row(log, site="jobsdb", employer="jobsdb-hidden-96676713", role="Java Developer")
+    for shown in ("Private Advertiser", "ผู้ประกอบการไม่เปิดเผยชื่อบริษัท"):
+        assert applylog.unlogged(log, [{"employer": shown, "role": "Java Developer"}]) == []
+
+
+def test_reconcile_ignores_compound_spelling_and_board_tails(log):
+    _row(log, site="jobsdb", employer="Acme", role="Senior Frontend Engineer")
+    _row(log, site="jobsdb", employer="Persol", role="Data Engineer (AI)", job_id="2")
+    entries = [{"employer": "Acme", "role": "Senior Front-end Engineer"},
+               {"employer": "Persol", "role": "Data Engineer (AI) – BTS Phloen Chit (ID: 719095)"}]
+    assert applylog.unlogged(log, entries) == []
+    assert len(applylog.unlogged(log, [{"employer": "Persol", "role": "Data Engineer (AI) - Payments"}])) == 1
